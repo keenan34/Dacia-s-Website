@@ -120,9 +120,16 @@ export function AdminPage() {
                       className="space-y-4 border border-border bg-surface p-4"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <span className="font-medium text-text">
-                          {member.username}
-                        </span>
+                        <div className="flex items-center gap-3">
+                          <Avatar
+                            src={member.avatar_url}
+                            name={member.display_name || member.username}
+                            size="md"
+                          />
+                          <span className="font-medium text-text">
+                            {member.username}
+                          </span>
+                        </div>
                         <span className="font-mono text-xs tabular-nums text-muted">
                           {formatDate(member.created_at)}
                         </span>
@@ -172,7 +179,14 @@ export function AdminPage() {
                             className="border-b border-border transition-colors duration-150 last:border-b-0 hover:bg-surface-hover"
                           >
                             <td className="px-5 py-4 font-medium text-text">
-                              {member.username}
+                              <div className="flex items-center gap-3">
+                                <Avatar
+                                  src={member.avatar_url}
+                                  name={member.display_name || member.username}
+                                  size="md"
+                                />
+                                <span>{member.username}</span>
+                              </div>
                             </td>
                             <td className="px-5 py-4 font-mono text-xs tabular-nums text-muted">
                               {formatDate(member.created_at)}

@@ -14,24 +14,8 @@ import {
   type ChangePasswordValues,
   type ProfileValues,
 } from "@/features/auth/schemas";
+import { uploadUserAvatar, validateAvatarFile } from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
-
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-const ALLOWED_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
-
-function getExtension(file: File): string {
-  const fromName = file.name.split(".").pop()?.toLowerCase();
-  if (fromName && /^[a-z0-9]+$/.test(fromName)) return fromName;
-  if (file.type === "image/png") return "png";
-  if (file.type === "image/webp") return "webp";
-  if (file.type === "image/gif") return "gif";
-  return "jpg";
-}
 
 export function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
@@ -85,53 +69,15 @@ export function ProfilePage() {
 
     setAvatarMessage(null);
 
-    if (!ALLOWED_TYPES.has(file.type)) {
-      setAvatarMessage({
-        type: "error",
-        text: "Use a JPG, PNG, WebP, or GIF image.",
-      });
-      return;
-    }
-
-    if (file.size > MAX_AVATAR_BYTES) {
-      setAvatarMessage({
-        type: "error",
-        text: "Image must be 2 MB or smaller.",
-      });
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setAvatarMessage({ type: "error", text: validationError });
       return;
     }
 
     setAvatarBusy(true);
     try {
-      const ext = getExtension(file);
-      const path = `${user.id}/avatar.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(path, file, {
-          upsert: true,
-          contentType: file.type,
-        });
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("avatars").getPublicUrl(path);
-
-      const versionedUrl = `${publicUrl}?v=${Date.now()}`;
-
-      const { error: updateError } = await supabase
-        .from("profiles")
-        .update({ avatar_url: versionedUrl })
-        .eq("id", user.id);
-
-      if (updateError) {
-        throw updateError;
-      }
-
+      await uploadUserAvatar(user.id, file);
       await refreshProfile();
       void queryClient.invalidateQueries({ queryKey: ["admin", "profiles"] });
       setAvatarMessage({ type: "ok", text: "Profile picture updated." });

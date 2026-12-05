@@ -1,5 +1,6 @@
-import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Upload } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { Link, Navigate, useNavigate } from "react-router";
 import { BoxLogo } from "@/components/BrandMark";
@@ -9,10 +10,16 @@ import { LiveClock } from "@/components/LiveClock";
 import { PageTransition } from "@/components/PageTransition";
 import { useAuth } from "@/features/auth/AuthContext";
 import { signupSchema, type SignupValues } from "@/features/auth/schemas";
+import { uploadUserAvatar, validateAvatarFile } from "@/lib/avatar";
 
 export function SignupPage() {
-  const { user, isConfigured, signUp } = useAuth();
+  const { user, isConfigured, signUp, refreshProfile } = useAuth();
   const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmationSent, setConfirmationSent] = useState(false);
 
@@ -24,12 +31,46 @@ export function SignupPage() {
     resolver: zodResolver(signupSchema),
   });
 
-  if (user) {
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
+
+  if (user && !isSubmitting) {
     return <Navigate to="/" replace />;
+  }
+
+  function handleSelectAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setAvatarError(validationError);
+      return;
+    }
+
+    if (avatarPreview) {
+      URL.revokeObjectURL(avatarPreview);
+    }
+
+    setAvatarError(null);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
   }
 
   async function onSubmit(values: SignupValues) {
     setServerError(null);
+
+    if (!avatarFile) {
+      setAvatarError("Upload a profile picture to apply.");
+      return;
+    }
+
     const result = await signUp({
       email: values.email,
       password: values.password,
@@ -46,6 +87,20 @@ export function SignupPage() {
       return;
     }
 
+    if (result.userId) {
+      try {
+        await uploadUserAvatar(result.userId, avatarFile);
+        await refreshProfile();
+      } catch (err) {
+        setServerError(
+          err instanceof Error
+            ? `Account created, but photo upload failed: ${err.message}`
+            : "Account created, but photo upload failed.",
+        );
+        return;
+      }
+    }
+
     navigate("/", { replace: true });
   }
 
@@ -60,10 +115,11 @@ export function SignupPage() {
         <div className="space-y-6 rounded-base border border-border bg-surface p-5 sm:p-7">
           <div className="space-y-1">
             <h1 className="text-xl font-semibold text-text">
-              Create an account
+              Apply for access
             </h1>
             <p className="text-sm text-muted">
-              Access is granted once approved by the owner.
+              Add a square profile picture so the owner knows who&apos;s
+              applying.
             </p>
           </div>
 
@@ -96,6 +152,66 @@ export function SignupPage() {
               noValidate
               className="space-y-5"
             >
+              <div className="space-y-2">
+                <span className="block text-sm font-medium text-text">
+                  Profile picture
+                </span>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleSelectAvatar}
+                  className="hidden"
+                />
+
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Choose profile picture"
+                    className={`flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden border bg-bg transition-colors duration-150 hover:border-border-strong ${
+                      avatarError ? "border-danger" : "border-border-strong"
+                    }`}
+                  >
+                    {avatarPreview ? (
+                      <img
+                        src={avatarPreview}
+                        alt="Selected profile preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Upload
+                        className="h-5 w-5 text-muted"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full py-2 text-xs"
+                    >
+                      {avatarFile ? "Change photo" : "Upload photo"}
+                    </Button>
+                    <p className="truncate text-xs text-muted">
+                      {avatarFile
+                        ? avatarFile.name
+                        : "Square JPG, PNG, WebP (max 2 MB)"}
+                    </p>
+                  </div>
+                </div>
+
+                {avatarError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {avatarError}
+                  </p>
+                ) : null}
+              </div>
+
               <Input
                 label="Username"
                 type="text"

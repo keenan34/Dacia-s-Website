@@ -24,7 +24,11 @@ export interface AuthContextValue {
     email: string;
     password: string;
     username: string;
-  }) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+  }) => Promise<{
+    error: string | null;
+    needsEmailConfirmation: boolean;
+    userId: string | null;
+  }>;
   signOut: () => Promise<void>;
 }
 
@@ -120,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return {
         error: "Supabase is not configured in .env yet",
         needsEmailConfirmation: false,
+        userId: null,
       };
     }
 
@@ -135,12 +140,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (error) {
-      return { error: error.message, needsEmailConfirmation: false };
+      return {
+        error: error.message,
+        needsEmailConfirmation: false,
+        userId: null,
+      };
     }
 
     return {
       error: null,
       needsEmailConfirmation: Boolean(data.user && !data.session),
+      userId: data.user?.id ?? null,
     };
   }
 
