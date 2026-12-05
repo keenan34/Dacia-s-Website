@@ -1,0 +1,62 @@
+import { MotionConfig } from "motion/react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AppShell } from "@/components/AppShell";
+import { AuthProvider } from "@/features/auth/AuthContext";
+import {
+  RequireAdmin,
+  RequireApproved,
+  RequireAuth,
+} from "@/features/auth/RouteGuards";
+import { AdminPage } from "@/pages/AdminPage";
+import { HomePage } from "@/pages/HomePage";
+import { LoginPage } from "@/pages/LoginPage";
+import { PendingApprovalPage } from "@/pages/PendingApprovalPage";
+import { ProfilePage } from "@/pages/ProfilePage";
+import { SecretSantaPage } from "@/pages/SecretSantaPage";
+import { SignupPage } from "@/pages/SignupPage";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+    },
+  },
+});
+
+export function App() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/signup" element={<SignupPage />} />
+
+              <Route element={<RequireAuth />}>
+                <Route path="/pending" element={<PendingApprovalPage />} />
+
+                <Route element={<RequireApproved />}>
+                  <Route element={<AppShell />}>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/secret-santa" element={<SecretSantaPage />} />
+                    <Route path="/profile" element={<ProfilePage />} />
+                    <Route element={<RequireAdmin />}>
+                      <Route path="/admin" element={<AdminPage />} />
+                    </Route>
+                  </Route>
+                </Route>
+              </Route>
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </QueryClientProvider>
+    </MotionConfig>
+  );
+}
+
+export default App;
