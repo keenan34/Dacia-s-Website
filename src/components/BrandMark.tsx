@@ -10,7 +10,7 @@ export function BoxLogo({ size = "sm" }: BoxLogoProps) {
 
   return (
     <span
-      className={`inline-block select-none bg-accent font-brand font-extrabold italic leading-tight text-accent-text ${sizeClasses}`}
+      className={`inline-block shrink-0 select-none whitespace-nowrap bg-accent font-brand font-extrabold italic leading-tight text-accent-text ${sizeClasses}`}
     >
       Dacia&apos;s Disciples
     </span>

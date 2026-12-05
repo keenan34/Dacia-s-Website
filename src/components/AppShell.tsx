@@ -16,7 +16,13 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const displayName = profile?.display_name || profile?.username || "";
 
-  const navItems = [
+  const desktopNavItems = [
+    { to: "/", label: "Index" },
+    { to: "/secret-santa", label: "Secret Santa" },
+    ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
+  ];
+
+  const mobileNavItems = [
     { to: "/", label: "Index" },
     { to: "/secret-santa", label: "Secret Santa" },
     { to: "/profile", label: "Profile" },
@@ -27,14 +33,16 @@ export function AppShell() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  const isProfileActive = location.pathname.startsWith("/profile");
+
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
       <header className="sticky top-0 z-20 border-b border-border bg-bg">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex items-center gap-8">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-8">
             <NavLink
               to="/"
-              className="transition-opacity duration-150 hover:opacity-90"
+              className="shrink-0 transition-opacity duration-150 hover:opacity-90"
             >
               <BoxLogo size="sm" />
             </NavLink>
@@ -43,7 +51,7 @@ export function AppShell() {
               aria-label="Main navigation"
               className="hidden items-center gap-2 md:flex"
             >
-              {navItems.map((item) => {
+              {desktopNavItems.map((item) => {
                 const isActive =
                   item.to === "/"
                     ? location.pathname === "/"
@@ -54,7 +62,7 @@ export function AppShell() {
                     key={item.to}
                     to={item.to}
                     end={item.to === "/"}
-                    className={`relative px-3 py-5 text-sm font-medium transition-colors duration-150 ${
+                    className={`relative whitespace-nowrap px-3 py-5 text-sm font-medium transition-colors duration-150 ${
                       isActive ? "text-text" : "text-muted hover:text-text"
                     }`}
                   >
@@ -72,35 +80,43 @@ export function AppShell() {
             </nav>
           </div>
 
-          <div className="hidden items-center gap-5 md:flex">
-            <LiveClock />
-
+          <div className="hidden shrink-0 items-center gap-4 md:flex">
             {displayName ? (
               <Link
                 to="/profile"
-                className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-85"
+                className={`relative flex items-center gap-2.5 whitespace-nowrap py-5 text-sm transition-colors duration-150 ${
+                  isProfileActive ? "text-text" : "text-muted hover:text-text"
+                }`}
               >
                 <Avatar
                   src={profile?.avatar_url}
                   name={displayName}
                   size="sm"
                 />
-                <span className="text-sm text-text">{displayName}</span>
+                <span>{displayName}</span>
+                {isProfileActive ? (
+                  <motion.span
+                    layoutId="nav-active-bar"
+                    transition={NAV_TRANSITION}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-accent"
+                  />
+                ) : null}
               </Link>
             ) : null}
 
             <Button
               type="button"
               variant="ghost"
+              aria-label="Sign out"
+              title="Sign out"
               onClick={() => void signOut()}
               className="px-2 py-1.5"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>Sign out</span>
             </Button>
           </div>
 
-          <div className="flex items-center gap-2 md:hidden">
+          <div className="flex shrink-0 items-center gap-2 md:hidden">
             {displayName ? (
               <Link
                 to="/profile"
@@ -142,7 +158,7 @@ export function AppShell() {
               className="overflow-hidden border-t border-border bg-surface md:hidden"
             >
               <div className="flex flex-col px-4 py-3">
-                {navItems.map((item) => {
+                {mobileNavItems.map((item) => {
                   const isActive =
                     item.to === "/"
                       ? location.pathname === "/"
@@ -185,12 +201,9 @@ export function AppShell() {
       </main>
 
       <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-5 text-xs text-muted sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-5 text-xs text-muted sm:px-6">
           <span>Dacia&apos;s Disciples</span>
-          <LiveClock className="md:hidden" />
-          <span className="hidden md:inline">
-            {isAdmin ? "Owner access" : "Member access"}
-          </span>
+          <LiveClock />
         </div>
       </footer>
     </div>
