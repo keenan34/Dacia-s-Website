@@ -400,16 +400,317 @@ export function SecretSantaPage() {
             </AnimatePresence>
           </section>
 
+          <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8">
+            <section className="space-y-6">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                <div className="space-y-1">
+                  <h2 className="text-lg font-semibold text-text">
+                    Availability calendar
+                  </h2>
+                  <p className="text-sm text-muted">
+                    {mode === "mark"
+                      ? myParticipation
+                          ? "Tap dates you're free. Tap again to remove."
+                          : "Tap dates you're free. Marking a date adds you to Secret Santa."
+                      : "Tap any date to see who is free."}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
+                  <button
+                    type="button"
+                    onClick={() => setMode("mark")}
+                    className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
+                      mode === "mark"
+                        ? "bg-text text-bg"
+                        : "text-muted hover:text-text"
+                    }`}
+                  >
+                    Mark dates
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("inspect")}
+                    className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
+                      mode === "inspect"
+                        ? "bg-text text-bg"
+                        : "text-muted hover:text-text"
+                    }`}
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+
+              {mode === "mark" ? (
+                <div className="flex flex-col justify-between gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-center">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="mr-1 text-xs text-muted">Time slot:</span>
+                    {SLOTS.map((slot) => (
+                      <button
+                        key={slot.value}
+                        type="button"
+                        onClick={() => setSelectedSlot(slot.value)}
+                        className={`min-h-[40px] cursor-pointer border px-3 py-1.5 text-xs font-medium transition-colors duration-150 sm:min-h-0 ${
+                          selectedSlot === slot.value
+                            ? "border-accent bg-accent text-accent-text"
+                            : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                        }`}
+                      >
+                        {slot.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="font-mono text-xs tabular-nums text-muted">
+                    You selected {mySelectedCount}{" "}
+                    {mySelectedCount === 1 ? "day" : "days"}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="space-y-8">
+                {monthGrids.map((grid) => (
+                  <div
+                    key={grid.key}
+                    className="space-y-3 border border-border bg-surface p-4 sm:p-6"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base font-semibold text-text">
+                        {grid.label}
+                      </h3>
+                      <Calendar
+                        className="h-4 w-4 text-muted"
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                      {WEEKDAYS.map((day) => (
+                        <div
+                          key={day}
+                          className="py-1 text-center font-mono text-xs text-muted"
+                        >
+                          {day}
+                        </div>
+                      ))}
+
+                      {grid.cells.map((cell, idx) => {
+                        if (!cell) {
+                          return (
+                            <div
+                              key={`${grid.key}-empty-${idx}`}
+                              className="min-h-[54px] sm:min-h-[68px]"
+                            />
+                          );
+                        }
+
+                        const mySlot = myAvailabilityByDate[cell.iso];
+                        const summary = groupedByDate[cell.iso];
+                        const count = summary?.count ?? 0;
+                        const isLocked = event.locked_date === cell.iso;
+                        const isInspected = inspectedDate === cell.iso;
+                        const fillPercent = Math.min(
+                          100,
+                          Math.round((count / participantCount) * 100),
+                        );
+
+                        return (
+                          <button
+                            key={cell.iso}
+                            type="button"
+                            disabled={!cell.inWindow}
+                            onClick={() => void handleDateTap(cell.iso)}
+                            aria-label={`${formatDisplayDate(cell.iso)}, ${count} free${mySlot ? `, you selected ${formatSlot(mySlot)}` : ""}`}
+                            className={`relative flex min-h-[54px] flex-col justify-between border p-1.5 text-left transition-colors duration-150 sm:min-h-[68px] sm:p-2 ${
+                              !cell.inWindow
+                                ? "cursor-not-allowed border-transparent bg-bg text-muted opacity-30"
+                                : isLocked
+                                  ? "cursor-pointer border-accent bg-surface-hover text-text"
+                                  : isInspected
+                                    ? "cursor-pointer border-text bg-surface-hover text-text"
+                                    : mySlot
+                                      ? "cursor-pointer border-text bg-bg text-text"
+                                      : "cursor-pointer border-border bg-bg text-text hover:border-border-strong hover:bg-surface-hover"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-1">
+                              <span className="font-mono text-xs font-medium tabular-nums">
+                                {cell.day}
+                              </span>
+                              {mySlot ? (
+                                <span
+                                  className="h-1.5 w-1.5 bg-accent"
+                                  title={`You: ${formatSlot(mySlot)}`}
+                                />
+                              ) : null}
+                            </div>
+
+                            <div className="space-y-1">
+                              {count > 0 ? (
+                                <span className="block font-mono text-[10px] tabular-nums text-muted sm:text-xs">
+                                  {count}/{participants.length || count}
+                                </span>
+                              ) : (
+                                <span className="block text-[10px] text-transparent sm:text-xs">
+                                  0
+                                </span>
+                              )}
+                              <div className="h-1 w-full bg-surface">
+                                {count > 0 ? (
+                                  <div
+                                    className="h-full bg-accent transition-all duration-150"
+                                    style={{ width: `${fillPercent}%` }}
+                                  />
+                                ) : null}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {inspectedDate ? (
+                <div className="space-y-4 border border-border-strong bg-surface p-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <h3 className="text-base font-semibold text-text">
+                      {formatDisplayDate(inspectedDate)}
+                    </h3>
+                    <span className="font-mono text-xs tabular-nums text-muted">
+                      {inspectedSummary?.count ?? 0} free
+                    </span>
+                  </div>
+
+                  {!inspectedSummary || inspectedSummary.entries.length === 0 ? (
+                    <p className="text-sm text-muted">
+                      Nobody marked this day yet.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {inspectedSummary.entries.map((entry) => {
+                        const p = profilesById[entry.userId];
+                        const name = p?.display_name || p?.username || "member";
+                        return (
+                          <div
+                            key={entry.userId}
+                            className="flex items-center justify-between border border-border bg-bg px-3.5 py-2.5"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <Avatar
+                                src={p?.avatar_url}
+                                name={name}
+                                size="sm"
+                              />
+                              <span className="text-sm text-text">{name}</span>
+                            </div>
+                            <span className="font-mono text-xs text-muted">
+                              {formatSlot(entry.slot)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </section>
+
+            <section className="space-y-4 lg:sticky lg:top-24">
+              <div className="flex items-baseline justify-between">
+                <h2 className="text-lg font-semibold text-text">Best dates</h2>
+                <span className="font-mono text-xs tabular-nums text-muted">
+                  Top overlap
+                </span>
+              </div>
+
+              {bestDates.length === 0 ? (
+                <div className="border border-border bg-surface px-5 py-4 text-sm text-muted">
+                  Mark dates on the calendar to see where the group overlaps.
+                </div>
+              ) : (
+                <div className="border border-border bg-surface">
+                  {bestDates.map((item) => {
+                    const isLocked = event.locked_date === item.date;
+                    const dominant = pickDominantSlot(item.slotCounts);
+
+                    return (
+                      <div
+                        key={item.date}
+                        className="flex flex-col gap-4 border-b border-border p-4 last:border-b-0"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-base font-semibold text-text">
+                              {formatDisplayDate(item.date)}
+                            </span>
+                            <span className="font-mono text-xs tabular-nums text-accent">
+                              {item.count}/{participants.length || item.count} free
+                            </span>
+                            <span className="font-mono text-xs text-muted">
+                              {formatSlot(dominant)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {item.entries.map((entry) => {
+                              const p = profilesById[entry.userId];
+                              const name =
+                                p?.display_name || p?.username || "member";
+                              return (
+                                <div
+                                  key={entry.userId}
+                                  className="flex items-center gap-1.5 border border-border bg-bg px-2 py-1 text-xs text-text"
+                                >
+                                  <Avatar
+                                    src={p?.avatar_url}
+                                    name={name}
+                                    size="sm"
+                                  />
+                                  <span>{name}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {isAdmin ? (
+                          <Button
+                            type="button"
+                            variant={isLocked ? "secondary" : "primary"}
+                            disabled={lockMutation.isPending}
+                            onClick={() =>
+                              lockMutation.mutate({
+                                eventId: event.id,
+                                lockedDate: isLocked ? null : item.date,
+                                lockedSlot: isLocked ? null : dominant,
+                              })
+                            }
+                            className="w-full"
+                          >
+                            {isLocked ? "Unlock date" : "Lock date"}
+                          </Button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+
           <section className="space-y-6 border border-border bg-surface p-5 sm:p-7">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold text-text">
-                  Participation
+                  Wishlists
                 </h2>
                 <p className="text-sm text-muted">
                   {myParticipation
-                    ? "You're in for Secret Santa. Add gift ideas below so your match knows what you like."
-                    : "Join the list to share gift ideas and mark when you're free."}
+                    ? "Add gift ideas so your match knows what to get you."
+                    : "Join to share gift ideas and see everyone's lists."}
                 </p>
               </div>
 
@@ -531,303 +832,6 @@ export function SecretSantaPage() {
                 </div>
               )}
             </div>
-          </section>
-
-          <section className="space-y-6">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div className="space-y-1">
-                <h2 className="text-lg font-semibold text-text">
-                  Availability calendar
-                </h2>
-                <p className="text-sm text-muted">
-                  {mode === "mark"
-                    ? "Tap dates you're free. Tap again to remove."
-                    : "Tap any date to see who is free."}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
-                <button
-                  type="button"
-                  onClick={() => setMode("mark")}
-                  className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
-                    mode === "mark"
-                      ? "bg-text text-bg"
-                      : "text-muted hover:text-text"
-                  }`}
-                >
-                  Mark dates
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode("inspect")}
-                  className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
-                    mode === "inspect"
-                      ? "bg-text text-bg"
-                      : "text-muted hover:text-text"
-                  }`}
-                >
-                  Inspect
-                </button>
-              </div>
-            </div>
-
-            {mode === "mark" ? (
-              <div className="flex flex-col justify-between gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-center">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="mr-1 text-xs text-muted">Time slot:</span>
-                  {SLOTS.map((slot) => (
-                    <button
-                      key={slot.value}
-                      type="button"
-                      onClick={() => setSelectedSlot(slot.value)}
-                      className={`min-h-[40px] cursor-pointer border px-3 py-1.5 text-xs font-medium transition-colors duration-150 sm:min-h-0 ${
-                        selectedSlot === slot.value
-                          ? "border-accent bg-accent text-accent-text"
-                          : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
-                      }`}
-                    >
-                      {slot.label}
-                    </button>
-                  ))}
-                </div>
-
-                <span className="font-mono text-xs tabular-nums text-muted">
-                  You selected {mySelectedCount}{" "}
-                  {mySelectedCount === 1 ? "day" : "days"}
-                </span>
-              </div>
-            ) : null}
-
-            <div className="space-y-8">
-              {monthGrids.map((grid) => (
-                <div
-                  key={grid.key}
-                  className="space-y-3 border border-border bg-surface p-4 sm:p-6"
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-semibold text-text">
-                      {grid.label}
-                    </h3>
-                    <Calendar
-                      className="h-4 w-4 text-muted"
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1 sm:gap-2">
-                    {WEEKDAYS.map((day) => (
-                      <div
-                        key={day}
-                        className="py-1 text-center font-mono text-xs text-muted"
-                      >
-                        {day}
-                      </div>
-                    ))}
-
-                    {grid.cells.map((cell, idx) => {
-                      if (!cell) {
-                        return (
-                          <div
-                            key={`${grid.key}-empty-${idx}`}
-                            className="min-h-[54px] sm:min-h-[68px]"
-                          />
-                        );
-                      }
-
-                      const mySlot = myAvailabilityByDate[cell.iso];
-                      const summary = groupedByDate[cell.iso];
-                      const count = summary?.count ?? 0;
-                      const isLocked = event.locked_date === cell.iso;
-                      const isInspected = inspectedDate === cell.iso;
-                      const fillPercent = Math.min(
-                        100,
-                        Math.round((count / participantCount) * 100),
-                      );
-
-                      return (
-                        <button
-                          key={cell.iso}
-                          type="button"
-                          disabled={!cell.inWindow}
-                          onClick={() => void handleDateTap(cell.iso)}
-                          aria-label={`${formatDisplayDate(cell.iso)}, ${count} free${mySlot ? `, you selected ${formatSlot(mySlot)}` : ""}`}
-                          className={`relative flex min-h-[54px] flex-col justify-between border p-1.5 text-left transition-colors duration-150 sm:min-h-[68px] sm:p-2 ${
-                            !cell.inWindow
-                              ? "cursor-not-allowed border-transparent bg-bg text-muted opacity-30"
-                              : isLocked
-                                ? "cursor-pointer border-accent bg-surface-hover text-text"
-                                : isInspected
-                                  ? "cursor-pointer border-text bg-surface-hover text-text"
-                                  : mySlot
-                                    ? "cursor-pointer border-text bg-bg text-text"
-                                    : "cursor-pointer border-border bg-bg text-text hover:border-border-strong hover:bg-surface-hover"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-1">
-                            <span className="font-mono text-xs font-medium tabular-nums">
-                              {cell.day}
-                            </span>
-                            {mySlot ? (
-                              <span
-                                className="h-1.5 w-1.5 bg-accent"
-                                title={`You: ${formatSlot(mySlot)}`}
-                              />
-                            ) : null}
-                          </div>
-
-                          <div className="space-y-1">
-                            {count > 0 ? (
-                              <span className="block font-mono text-[10px] tabular-nums text-muted sm:text-xs">
-                                {count}/{participants.length || count}
-                              </span>
-                            ) : (
-                              <span className="block text-[10px] text-transparent sm:text-xs">
-                                0
-                              </span>
-                            )}
-                            <div className="h-1 w-full bg-surface">
-                              {count > 0 ? (
-                                <div
-                                  className="h-full bg-accent transition-all duration-150"
-                                  style={{ width: `${fillPercent}%` }}
-                                />
-                              ) : null}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {inspectedDate ? (
-              <div className="space-y-4 border border-border-strong bg-surface p-5">
-                <div className="flex items-center justify-between gap-4">
-                  <h3 className="text-base font-semibold text-text">
-                    {formatDisplayDate(inspectedDate)}
-                  </h3>
-                  <span className="font-mono text-xs tabular-nums text-muted">
-                    {inspectedSummary?.count ?? 0} free
-                  </span>
-                </div>
-
-                {!inspectedSummary || inspectedSummary.entries.length === 0 ? (
-                  <p className="text-sm text-muted">
-                    Nobody marked this day yet.
-                  </p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {inspectedSummary.entries.map((entry) => {
-                      const p = profilesById[entry.userId];
-                      const name = p?.display_name || p?.username || "member";
-                      return (
-                        <div
-                          key={entry.userId}
-                          className="flex items-center justify-between border border-border bg-bg px-3.5 py-2.5"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Avatar
-                              src={p?.avatar_url}
-                              name={name}
-                              size="sm"
-                            />
-                            <span className="text-sm text-text">{name}</span>
-                          </div>
-                          <span className="font-mono text-xs text-muted">
-                            {formatSlot(entry.slot)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : null}
-          </section>
-
-          <section className="space-y-4">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-lg font-semibold text-text">Best dates</h2>
-              <span className="font-mono text-xs tabular-nums text-muted">
-                Top overlap
-              </span>
-            </div>
-
-            {bestDates.length === 0 ? (
-              <div className="border border-border bg-surface px-5 py-4 text-sm text-muted">
-                Tap dates on the calendar above to see the best group overlap.
-              </div>
-            ) : (
-              <div className="border border-border bg-surface">
-                {bestDates.map((item) => {
-                  const isLocked = event.locked_date === item.date;
-                  const dominant = pickDominantSlot(item.slotCounts);
-
-                  return (
-                    <div
-                      key={item.date}
-                      className="flex flex-col justify-between gap-4 border-b border-border p-4 last:border-b-0 sm:flex-row sm:items-center sm:px-5"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <span className="text-base font-semibold text-text">
-                            {formatDisplayDate(item.date)}
-                          </span>
-                          <span className="font-mono text-xs tabular-nums text-accent">
-                            {item.count}/{participants.length || item.count} free
-                          </span>
-                          <span className="font-mono text-xs text-muted">
-                            {formatSlot(dominant)}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {item.entries.map((entry) => {
-                            const p = profilesById[entry.userId];
-                            const name =
-                              p?.display_name || p?.username || "member";
-                            return (
-                              <div
-                                key={entry.userId}
-                                className="flex items-center gap-1.5 border border-border bg-bg px-2 py-1 text-xs text-text"
-                              >
-                                <Avatar
-                                  src={p?.avatar_url}
-                                  name={name}
-                                  size="sm"
-                                />
-                                <span>{name}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {isAdmin ? (
-                        <Button
-                          type="button"
-                          variant={isLocked ? "secondary" : "primary"}
-                          disabled={lockMutation.isPending}
-                          onClick={() =>
-                            lockMutation.mutate({
-                              eventId: event.id,
-                              lockedDate: isLocked ? null : item.date,
-                              lockedSlot: isLocked ? null : dominant,
-                            })
-                          }
-                          className="w-full shrink-0 sm:w-auto"
-                        >
-                          {isLocked ? "Unlock date" : "Lock date"}
-                        </Button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </section>
         </>
       )}
