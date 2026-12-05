@@ -94,35 +94,6 @@ export function ProfilePage() {
     }
   }
 
-  async function handleRemoveAvatar() {
-    if (!user || !supabase) return;
-    setAvatarMessage(null);
-    setAvatarBusy(true);
-
-    try {
-      const { error } = await supabase
-        .from("profiles")
-        .update({ avatar_url: null })
-        .eq("id", user.id);
-
-      if (error) throw error;
-
-      await refreshProfile();
-      void queryClient.invalidateQueries({ queryKey: ["admin", "profiles"] });
-      setAvatarMessage({ type: "ok", text: "Profile picture removed." });
-    } catch (err) {
-      setAvatarMessage({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not remove profile picture.",
-      });
-    } finally {
-      setAvatarBusy(false);
-    }
-  }
-
   async function onSaveProfile(values: ProfileValues) {
     if (!user || !supabase) return;
     setProfileMessage(null);
@@ -208,20 +179,10 @@ export function ProfilePage() {
                 className="w-full sm:w-auto"
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
-                <span>Upload photo</span>
+                <span>
+                  {profile?.avatar_url ? "Change photo" : "Upload photo"}
+                </span>
               </Button>
-
-              {profile?.avatar_url ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={avatarBusy}
-                  onClick={() => void handleRemoveAvatar()}
-                  className="w-full sm:w-auto"
-                >
-                  Remove
-                </Button>
-              ) : null}
             </div>
 
             {avatarMessage ? (

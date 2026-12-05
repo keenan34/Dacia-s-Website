@@ -148,13 +148,18 @@ export function SignupPage() {
             </div>
           ) : (
             <form
-              onSubmit={handleSubmit(onSubmit)}
+              onSubmit={(event) => {
+                if (!avatarFile) {
+                  setAvatarError("Profile picture is required.");
+                }
+                void handleSubmit(onSubmit)(event);
+              }}
               noValidate
               className="space-y-5"
             >
               <div className="space-y-2">
                 <span className="block text-sm font-medium text-text">
-                  Profile picture
+                  Profile picture (required)
                 </span>
 
                 <input
