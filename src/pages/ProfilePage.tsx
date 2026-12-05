@@ -159,7 +159,7 @@ export function ProfilePage() {
 
           <div className="w-full space-y-3 sm:w-auto">
             <p className="text-sm text-muted">
-              Displayed as a square. JPG, PNG, WebP, or GIF up to 2 MB.
+              Displayed as a square. JPG, PNG, WebP, or GIF up to 10 MB.
             </p>
 
             <input

@@ -1,6 +1,6 @@
 import { supabase } from "./supabase";
 
-export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+export const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_AVATAR_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -13,7 +13,7 @@ export function validateAvatarFile(file: File): string | null {
     return "Use a JPG, PNG, WebP, or GIF image.";
   }
   if (file.size > MAX_AVATAR_BYTES) {
-    return "Image must be 2 MB or smaller.";
+    return "Image must be 10 MB or smaller.";
   }
   return null;
 }

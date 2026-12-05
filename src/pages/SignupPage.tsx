@@ -205,7 +205,7 @@ export function SignupPage() {
                     <p className="truncate text-xs text-muted">
                       {avatarFile
                         ? avatarFile.name
-                        : "Square JPG, PNG, WebP (max 2 MB)"}
+                        : "Square JPG, PNG, WebP, or GIF (max 10 MB)"}
                     </p>
                   </div>
                 </div>
