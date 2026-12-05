@@ -1,10 +1,13 @@
 import { Navigate, Outlet, useLocation } from "react-router";
+import { DelayedFallback } from "@/components/DelayedFallback";
 import { useAuth } from "./AuthContext";
 
 function LoadingScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg text-sm text-muted">
-      Loading
+    <div className="flex min-h-dvh items-center justify-center bg-bg text-sm text-muted">
+      <DelayedFallback delayMs={300}>
+        <span>Loading</span>
+      </DelayedFallback>
     </div>
   );
 }

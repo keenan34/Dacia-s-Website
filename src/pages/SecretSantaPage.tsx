@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { DelayedFallback } from "@/components/DelayedFallback";
 import { Input } from "@/components/Input";
 import { PageTransition } from "@/components/PageTransition";
 import { useAuth } from "@/features/auth/AuthContext";
@@ -236,7 +237,9 @@ export function SecretSantaPage() {
   return (
     <PageTransition className="space-y-12 sm:space-y-14">
       {isLoading ? (
-        <p className="text-sm text-muted">Loading Secret Santa...</p>
+        <DelayedFallback delayMs={250}>
+          <p className="text-sm text-muted">Loading Secret Santa...</p>
+        </DelayedFallback>
       ) : error ? (
         <div
           role="alert"

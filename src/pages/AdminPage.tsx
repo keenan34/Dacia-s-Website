@@ -2,48 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
+import { DelayedFallback } from "@/components/DelayedFallback";
 import { PageTransition } from "@/components/PageTransition";
+import {
+  ADMIN_PROFILES_QUERY_KEY,
+  fetchAllProfiles,
+  updateMemberProfile,
+} from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
-import { supabase } from "@/lib/supabase";
-import type { Profile, UserRole } from "@/lib/types";
-
-async function fetchAllProfiles(): Promise<Profile[]> {
-  if (!supabase) return [];
-
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("id, username, display_name, avatar_url, role, approved, created_at")
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  return (data ?? []) as Profile[];
-}
-
-async function updateProfile(input: {
-  id: string;
-  role?: UserRole;
-  approved?: boolean;
-}) {
-  if (!supabase) {
-    throw new Error("Supabase is not configured");
-  }
-
-  const patch: Partial<Pick<Profile, "role" | "approved">> = {};
-  if (input.role !== undefined) patch.role = input.role;
-  if (input.approved !== undefined) patch.approved = input.approved;
-
-  const { error } = await supabase
-    .from("profiles")
-    .update(patch)
-    .eq("id", input.id);
-
-  if (error) {
-    throw error;
-  }
-}
+import type { UserRole } from "@/lib/types";
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -60,14 +27,14 @@ export function AdminPage() {
     isLoading,
     error,
   } = useQuery({
-    queryKey: ["admin", "profiles"],
+    queryKey: ADMIN_PROFILES_QUERY_KEY,
     queryFn: fetchAllProfiles,
   });
 
   const profileMutation = useMutation({
-    mutationFn: updateProfile,
+    mutationFn: updateMemberProfile,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "profiles"] });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
     },
   });
 
@@ -90,7 +57,9 @@ export function AdminPage() {
       </section>
 
       {isLoading ? (
-        <p className="text-sm text-muted">Loading roster...</p>
+        <DelayedFallback delayMs={250}>
+          <p className="text-sm text-muted">Loading roster...</p>
+        </DelayedFallback>
       ) : error ? (
         <p role="alert" className="text-sm text-danger">
           Failed to load roster.

@@ -1,8 +1,17 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
+import {
+  ADMIN_PROFILES_QUERY_KEY,
+  fetchAllProfiles,
+} from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
+import {
+  fetchSecretSantaBundle,
+  SECRET_SANTA_QUERY_KEY,
+} from "@/features/secret-santa/api";
 import { Avatar } from "./Avatar";
 import { BoxLogo } from "./BrandMark";
 import { Button } from "./Button";
@@ -12,9 +21,24 @@ const NAV_TRANSITION = { duration: 0.2, ease: [0.16, 1, 0.3, 1] as const };
 
 export function AppShell() {
   const { profile, isAdmin, signOut } = useAuth();
+  const queryClient = useQueryClient();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const displayName = profile?.display_name || profile?.username || "";
+
+  useEffect(() => {
+    void queryClient.prefetchQuery({
+      queryKey: SECRET_SANTA_QUERY_KEY,
+      queryFn: fetchSecretSantaBundle,
+    });
+
+    if (isAdmin) {
+      void queryClient.prefetchQuery({
+        queryKey: ADMIN_PROFILES_QUERY_KEY,
+        queryFn: fetchAllProfiles,
+      });
+    }
+  }, [isAdmin, queryClient]);
 
   const desktopNavItems = [
     { to: "/", label: "Index" },
