@@ -49,3 +49,34 @@ Private web hub for Dacia's Disciples (`daciasdisciples.com`).
 ## Deployment
 
 Deployed via Vercel from `main`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as **Config** environment variables in Vercel and configure SPA fallback routing (included in `vercel.json`).
+
+## Running 100% Locally (Without Vercel or Supabase Cloud)
+
+You don't need a Vercel or Supabase Cloud account to run the project:
+
+### UI Preview Only (Zero Backend Setup)
+```bash
+npm install
+npm run dev
+```
+The app boots without a `.env` file and renders the login/signup screens with a setup notice (signing in and saving data require a Supabase instance).
+
+### Full Local Stack (Docker + Supabase CLI)
+If you want real auth, database, and avatar storage running completely on your own machine:
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+2. Start a local Supabase stack:
+   ```bash
+   npx supabase init
+   npx supabase start
+   ```
+3. Copy the local `API URL` and `anon key` printed by `supabase start` into `.env`.
+4. Open the local Supabase Studio URL (printed in the terminal, usually `http://127.0.0.1:54323`) and run `supabase/schema.sql` and `supabase/secret_santa.sql` in the SQL Editor.
+5. Run the frontend locally (no Vercel required):
+   ```bash
+   npm run dev
+   ```
+   Or build and serve the static production bundle locally:
+   ```bash
+   npm run build
+   npm run preview
+   ```
