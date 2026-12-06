@@ -194,8 +194,8 @@ export function ParkingPage() {
     map.on("error", (ev) => {
       const msg =
         (ev as { error?: { message?: string } })?.error?.message ?? "";
-      if (msg && !msg.includes("AbortError")) {
-        console.warn("MapLibre error:", msg);
+      if (msg && !msg.includes("AbortError") && !msg.includes("tile")) {
+        setMapError(msg);
       }
     });
 
@@ -204,10 +204,11 @@ export function ParkingPage() {
       "bottom-right",
     );
 
-    map.on("load", () => {
+    map.once("style.load", () => {
       // 1. Free street blocks (every non-permit street in Chicago, visible at all zooms)
       map.addSource("free-blocks", {
         type: "geojson",
+        promoteId: "id",
         data: { type: "FeatureCollection", features: [] },
       });
       map.addLayer({
@@ -237,6 +238,7 @@ export function ParkingPage() {
       // 2. Residential permit blocks (loaded via main-thread fetch so MapLibre blob worker never fails on relative URLs)
       map.addSource("permit-blocks", {
         type: "geojson",
+        promoteId: "id",
         data: { type: "FeatureCollection", features: [] },
       });
       map.addLayer({
@@ -358,13 +360,24 @@ export function ParkingPage() {
         if (!res.ok) {
           throw new Error(`HTTP ${res.status} loading ${url}`);
         }
-        const geojson = await res.json();
+        const geojson = (await res.json()) as {
+          type: "FeatureCollection";
+          features: Array<{ id?: unknown; properties: Record<string, unknown>; geometry: unknown; type: "Feature" }>;
+        };
         if (!mapRef.current) return;
+        // Remove string top-level feature.id so MapLibre promoteId handles IDs cleanly
+        if (Array.isArray(geojson.features)) {
+          for (const f of geojson.features) {
+            if (typeof f.id === "string") {
+              delete f.id;
+            }
+          }
+        }
         const src = mapRef.current.getSource(sourceId) as
           | GeoJSONSource
           | undefined;
         if (src) {
-          src.setData(geojson);
+          src.setData(geojson as GeoJSON.FeatureCollection);
         }
       };
 
