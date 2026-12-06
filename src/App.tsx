@@ -21,6 +21,7 @@ import { SecretSantaPage } from "@/pages/SecretSantaPage";
 import { SignupPage } from "@/pages/SignupPage";
 
 const ParkingPage = lazy(() => import("@/pages/ParkingPage"));
+const NbaPage = lazy(() => import("@/pages/NbaPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -49,6 +50,16 @@ export function App() {
                       fallback={<div className="h-dvh w-screen bg-bg" />}
                     >
                       <ParkingPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/nba"
+                  element={
+                    <Suspense
+                      fallback={<div className="h-dvh w-screen bg-bg" />}
+                    >
+                      <NbaPage />
                     </Suspense>
                   }
                 />

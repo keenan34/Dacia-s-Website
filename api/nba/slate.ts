@@ -1,0 +1,498 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+const ESPN_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (compatible; DaciasDisciplesNBA/1.0)",
+  Accept: "application/json",
+};
+
+function teamLogoUrl(abbr: string): string {
+  const norm = abbr.toLowerCase();
+  return `https://a.espncdn.com/i/teamlogos/nba/500/${norm}.png`;
+}
+
+function playerHeadshotUrl(id: string): string {
+  return `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`;
+}
+
+function formatTodayYyyymmdd(): string {
+  // Use US Central time so late-night NBA slates stay on the right game day
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "12";
+  const d = parts.find((p) => p.type === "day")?.value ?? "06";
+  return `${y}${m}${d}`;
+}
+
+async function fetchJson<T>(url: string, timeoutMs = 8000): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: ESPN_HEADERS,
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+
+  async function worker() {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await fn(items[idx]);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(limit, items.length) },
+    () => worker(),
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+function parseMadeFromSplit(raw: string | undefined): number {
+  if (!raw) return 0;
+  const first = String(raw).split("-")[0];
+  const n = Number.parseFloat(first);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function parseNum(raw: string | undefined): number {
+  if (!raw) return 0;
+  const n = Number.parseFloat(String(raw));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, "")
+    .replace(/\b(jr|sr|ii|iii|iv)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+interface EspnGamelogResponse {
+  names?: string[];
+  events?: Record<
+    string,
+    {
+      id?: string;
+      gameDate?: string;
+      atVs?: string;
+      opponent?: { abbreviation?: string; logo?: string };
+      gameResult?: string;
+      score?: string;
+    }
+  >;
+  seasonTypes?: Array<{
+    displayName?: string;
+    categories?: Array<{
+      events?: Array<{
+        eventId?: string;
+        stats?: string[];
+      }>;
+    }>;
+  }>;
+}
+
+function extractLast10Logs(gl: EspnGamelogResponse | null) {
+  if (!gl || !Array.isArray(gl.names) || !Array.isArray(gl.seasonTypes)) {
+    return [];
+  }
+
+  const names = gl.names.map((n) => n.toUpperCase());
+  const iMin = names.indexOf("MIN");
+  const iPts = names.indexOf("PTS");
+  const iReb = names.indexOf("REB");
+  const iAst = names.indexOf("AST");
+  const i3pt = names.findIndex((n) => n === "3PT" || n === "3PM-A" || n === "3PM");
+
+  if (iPts === -1 || iReb === -1 || iAst === -1) return [];
+
+  const eventsMeta = gl.events ?? {};
+  const rawLogs: Array<{
+    gameId: string;
+    date: string;
+    opponent: string;
+    opponentLogo: string;
+    isHome: boolean;
+    result: string;
+    min: number;
+    pts: number;
+    reb: number;
+    ast: number;
+    tpm: number;
+    pra: number;
+  }> = [];
+
+  for (const st of gl.seasonTypes) {
+    for (const cat of st.categories ?? []) {
+      for (const ev of cat.events ?? []) {
+        const stats = ev.stats;
+        if (!Array.isArray(stats) || !ev.eventId) continue;
+
+        const min = iMin >= 0 ? parseNum(stats[iMin]) : 0;
+        if (min <= 0) continue; // skip DNPs
+
+        const pts = parseNum(stats[iPts]);
+        const reb = parseNum(stats[iReb]);
+        const ast = parseNum(stats[iAst]);
+        const tpm = i3pt >= 0 ? parseMadeFromSplit(stats[i3pt]) : 0;
+        const meta = eventsMeta[ev.eventId];
+        const oppAbbr = meta?.opponent?.abbreviation ?? "OPP";
+
+        rawLogs.push({
+          gameId: ev.eventId,
+          date: meta?.gameDate ? meta.gameDate.slice(0, 10) : "",
+          opponent: oppAbbr,
+          opponentLogo: meta?.opponent?.logo || teamLogoUrl(oppAbbr),
+          isHome: meta?.atVs === "vs",
+          result: [meta?.gameResult, meta?.score].filter(Boolean).join(" "),
+          min,
+          pts,
+          reb,
+          ast,
+          tpm,
+          pra: pts + reb + ast,
+        });
+      }
+    }
+  }
+
+  // Sort newest first and take up to 10 games
+  rawLogs.sort((a, b) => b.date.localeCompare(a.date));
+  return rawLogs.slice(0, 10);
+}
+
+async function fetchLiveOddsLines(
+  apiKey: string,
+): Promise<Map<string, Partial<Record<"PTS" | "REB" | "AST" | "3PM", number>>>> {
+  const map = new Map<
+    string,
+    Partial<Record<"PTS" | "REB" | "AST" | "3PM", number>>
+  >();
+
+  const events = await fetchJson<Array<{ id: string }>>(
+    `https://api.the-odds-api.com/v4/sports/basketball_nba/events?apiKey=${encodeURIComponent(apiKey)}`,
+    6000,
+  );
+  if (!events || events.length === 0) return map;
+
+  const marketKeyMap: Record<string, "PTS" | "REB" | "AST" | "3PM"> = {
+    player_points: "PTS",
+    player_rebounds: "REB",
+    player_assists: "AST",
+    player_threes: "3PM",
+  };
+
+  await mapWithConcurrency(events.slice(0, 10), 4, async (ev) => {
+    const odds = await fetchJson<{
+      bookmakers?: Array<{
+        key?: string;
+        markets?: Array<{
+          key?: string;
+          outcomes?: Array<{
+            name?: string;
+            description?: string;
+            point?: number;
+          }>;
+        }>;
+      }>;
+    }>(
+      `https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?apiKey=${encodeURIComponent(apiKey)}&regions=us&markets=player_points,player_rebounds,player_assists,player_threes&oddsFormat=american`,
+      6000,
+    );
+
+    const book =
+      odds?.bookmakers?.find(
+        (b) => b.key === "draftkings" || b.key === "fanduel",
+      ) ?? odds?.bookmakers?.[0];
+
+    for (const market of book?.markets ?? []) {
+      const stat = market.key ? marketKeyMap[market.key] : undefined;
+      if (!stat) continue;
+      for (const out of market.outcomes ?? []) {
+        if (
+          out.name === "Over" &&
+          out.description &&
+          typeof out.point === "number"
+        ) {
+          const norm = normalizeName(out.description);
+          const cur = map.get(norm) ?? {};
+          if (cur[stat] === undefined) {
+            cur[stat] = out.point;
+            map.set(norm, cur);
+          }
+        }
+      }
+    }
+  });
+
+  return map;
+}
+
+export async function buildNbaSlatePayload(
+  requestedDate?: string,
+  oddsApiKey?: string,
+) {
+  const date =
+    requestedDate && /^\d{8}$/.test(requestedDate)
+      ? requestedDate
+      : formatTodayYyyymmdd();
+
+  const sb = await fetchJson<{
+    events?: Array<{
+      id: string;
+      date: string;
+      shortName: string;
+      status?: { type?: { shortDetail?: string; state?: "pre" | "in" | "post" } };
+      competitions?: Array<{
+        competitors?: Array<{
+          homeAway: "home" | "away";
+          score?: string;
+          records?: Array<{ summary?: string }>;
+          team: {
+            id: string;
+            abbreviation: string;
+            name: string;
+            displayName: string;
+            logo?: string;
+          };
+        }>;
+      }>;
+    }>;
+  }>(
+    `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`,
+  );
+
+  const games = [];
+  const teamToGame = new Map<
+    string,
+    {
+      gameId: string;
+      teamAbbr: string;
+      teamLogo: string;
+      opponentAbbr: string;
+      opponentLogo: string;
+      isHome: boolean;
+    }
+  >();
+
+  for (const ev of sb?.events ?? []) {
+    const comp = ev.competitions?.[0];
+    const homeComp = comp?.competitors?.find((c) => c.homeAway === "home");
+    const awayComp = comp?.competitors?.find((c) => c.homeAway === "away");
+    if (!homeComp || !awayComp) continue;
+
+    const homeLogo =
+      homeComp.team.logo || teamLogoUrl(homeComp.team.abbreviation);
+    const awayLogo =
+      awayComp.team.logo || teamLogoUrl(awayComp.team.abbreviation);
+
+    games.push({
+      id: ev.id,
+      date: ev.date,
+      shortName: ev.shortName,
+      statusDetail: ev.status?.type?.shortDetail ?? "",
+      state: ev.status?.type?.state ?? "pre",
+      home: {
+        id: homeComp.team.id,
+        abbr: homeComp.team.abbreviation,
+        name: homeComp.team.name,
+        displayName: homeComp.team.displayName,
+        logo: homeLogo,
+        record: homeComp.records?.[0]?.summary ?? "",
+        score: homeComp.score ?? "",
+      },
+      away: {
+        id: awayComp.team.id,
+        abbr: awayComp.team.abbreviation,
+        name: awayComp.team.name,
+        displayName: awayComp.team.displayName,
+        logo: awayLogo,
+        record: awayComp.records?.[0]?.summary ?? "",
+        score: awayComp.score ?? "",
+      },
+    });
+
+    teamToGame.set(homeComp.team.id, {
+      gameId: ev.id,
+      teamAbbr: homeComp.team.abbreviation,
+      teamLogo: homeLogo,
+      opponentAbbr: awayComp.team.abbreviation,
+      opponentLogo: awayLogo,
+      isHome: true,
+    });
+
+    teamToGame.set(awayComp.team.id, {
+      gameId: ev.id,
+      teamAbbr: awayComp.team.abbreviation,
+      teamLogo: awayLogo,
+      opponentAbbr: homeComp.team.abbreviation,
+      opponentLogo: homeLogo,
+      isHome: false,
+    });
+  }
+
+  if (games.length === 0) {
+    return {
+      date,
+      games: [],
+      players: [],
+      oddsSource: "baseline" as const,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  // Fetch team rosters + optional live odds in parallel
+  const teamIds = Array.from(teamToGame.keys());
+  const [rosters, liveOddsMap] = await Promise.all([
+    mapWithConcurrency(teamIds, 10, async (teamId) => {
+      const data = await fetchJson<{
+        athletes?: Array<{
+          id: string;
+          displayName: string;
+          jersey?: string;
+          position?: { abbreviation?: string };
+          headshot?: { href?: string };
+          injuries?: Array<{ status?: string }>;
+          experience?: { years?: number };
+        }>;
+      }>(
+        `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${teamId}/roster`,
+      );
+      return { teamId, athletes: data?.athletes ?? [] };
+    }),
+    oddsApiKey ? fetchLiveOddsLines(oddsApiKey) : Promise.resolve(new Map()),
+  ]);
+
+  // Select up to 8 active (non-Out) candidates per team for gamelog lookup
+  const candidates: Array<{
+    id: string;
+    name: string;
+    position: string;
+    jersey: string;
+    headshot: string;
+    injuryStatus: string | null;
+    teamId: string;
+  }> = [];
+
+  for (const r of rosters) {
+    const healthy = r.athletes.filter((a) => {
+      const inj = a.injuries?.[0]?.status?.toLowerCase() ?? "";
+      return inj !== "out";
+    });
+    for (const a of healthy.slice(0, 9)) {
+      candidates.push({
+        id: a.id,
+        name: a.displayName,
+        position: a.position?.abbreviation ?? "",
+        jersey: a.jersey ?? "",
+        headshot: a.headshot?.href || playerHeadshotUrl(a.id),
+        injuryStatus: a.injuries?.[0]?.status ?? null,
+        teamId: r.teamId,
+      });
+    }
+  }
+
+  // Fetch L10 gamelogs concurrently
+  const rawPlayers = await mapWithConcurrency(candidates, 18, async (cand) => {
+    const gl = await fetchJson<EspnGamelogResponse>(
+      `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
+      7000,
+    );
+    const logs = extractLast10Logs(gl);
+    if (logs.length < 3) return null;
+
+    const avgMin =
+      logs.slice(0, 5).reduce((s, g) => s + g.min, 0) /
+      Math.min(5, logs.length);
+    if (avgMin < 14) return null; // rotation players only
+
+    const teamMeta = teamToGame.get(cand.teamId);
+    if (!teamMeta) return null;
+
+    const bookLines = liveOddsMap.get(normalizeName(cand.name));
+
+    return {
+      id: cand.id,
+      name: cand.name,
+      position: cand.position,
+      jersey: cand.jersey,
+      headshot: cand.headshot,
+      teamId: cand.teamId,
+      teamAbbr: teamMeta.teamAbbr,
+      teamLogo: teamMeta.teamLogo,
+      gameId: teamMeta.gameId,
+      opponentAbbr: teamMeta.opponentAbbr,
+      opponentLogo: teamMeta.opponentLogo,
+      isHome: teamMeta.isHome,
+      injuryStatus: cand.injuryStatus,
+      avgMin: Number(avgMin.toFixed(1)),
+      logs,
+      ...(bookLines ? { bookLines } : {}),
+    };
+  });
+
+  const players = rawPlayers.filter(
+    (p): p is NonNullable<typeof p> => p !== null,
+  );
+
+  return {
+    date,
+    games,
+    players,
+    oddsSource: liveOddsMap.size > 0 ? ("live" as const) : ("baseline" as const),
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+export default async function handler(
+  req: IncomingMessage & { url?: string },
+  res: ServerResponse,
+) {
+  try {
+    const url = new URL(req.url ?? "/api/nba/slate", "http://localhost");
+    const dateParam = url.searchParams.get("date") ?? undefined;
+    const payload = await buildNbaSlatePayload(
+      dateParam,
+      process.env.ODDS_API_KEY,
+    );
+
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader(
+      "Cache-Control",
+      "public, s-maxage=300, stale-while-revalidate=600",
+    );
+    res.end(JSON.stringify(payload));
+  } catch (err) {
+    res.statusCode = 500;
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        error: err instanceof Error ? err.message : "Failed to load NBA slate",
+      }),
+    );
+  }
+}

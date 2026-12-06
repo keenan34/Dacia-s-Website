@@ -1,0 +1,260 @@
+import { Flame, Minus, Plus, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import type { EvaluatedProp } from "./types";
+
+interface PropCardProps {
+  prop: EvaluatedProp;
+  onAdjustLine: (key: string, nextLine: number) => void;
+  onResetLine: (key: string) => void;
+  onInspect: (prop: EvaluatedProp) => void;
+}
+
+export function PropCard({
+  prop,
+  onAdjustLine,
+  onResetLine,
+  onInspect,
+}: PropCardProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const { player, stat, line, direction, recentValues } = prop;
+
+  // Display chronologically left -> right (oldest -> newest)
+  const ordered = [...recentValues].reverse();
+  const maxVal = Math.max(line * 1.15, ...ordered.map((g) => g.value), 1);
+  const linePct = Math.min(95, Math.max(5, (line / maxVal) * 100));
+
+  const initials = player.name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <article className="flex flex-col justify-between gap-4 border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong">
+      {/* Player header + matchup */}
+      <div className="flex items-start justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onInspect(prop)}
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+        >
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden border border-border-strong bg-bg">
+            {!imgFailed && player.headshot ? (
+              <img
+                src={player.headshot}
+                alt={player.name}
+                loading="lazy"
+                onError={() => setImgFailed(true)}
+                className="h-full w-full object-cover object-top"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center font-mono text-sm font-semibold text-muted">
+                {initials}
+              </div>
+            )}
+            {player.teamLogo ? (
+              <img
+                src={player.teamLogo}
+                alt={player.teamAbbr}
+                className="absolute right-0.5 bottom-0.5 h-5 w-5 bg-bg p-0.5 object-contain"
+              />
+            ) : null}
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2">
+              <h3 className="truncate text-sm font-semibold text-text transition-colors group-hover:text-accent">
+                {player.name}
+              </h3>
+              {player.position ? (
+                <span className="shrink-0 font-mono text-[11px] text-muted">
+                  {player.position}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+              <span className="font-mono text-text">{player.teamAbbr}</span>
+              <span>{player.isHome ? "vs" : "@"}</span>
+              <span className="inline-flex items-center gap-1 font-mono text-text">
+                {player.opponentLogo ? (
+                  <img
+                    src={player.opponentLogo}
+                    alt={player.opponentAbbr}
+                    className="h-4 w-4 object-contain"
+                  />
+                ) : null}
+                {player.opponentAbbr}
+              </span>
+              <span className="font-mono text-[11px] text-muted">
+                · {player.avgMin}m L5
+              </span>
+            </div>
+
+            {player.injuryStatus ? (
+              <p className="font-mono text-[11px] text-[#eab308]">
+                {player.injuryStatus}
+              </p>
+            ) : null}
+          </div>
+        </button>
+
+        {/* Hot streak badge */}
+        <div className="shrink-0 text-right">
+          {prop.streak >= 3 ? (
+            <span className="inline-flex items-center gap-1 border border-accent bg-accent px-2 py-0.5 font-mono text-[11px] font-semibold text-accent-text">
+              <Flame className="h-3 w-3" aria-hidden="true" />
+              {prop.streak}G {direction === "over" ? "OVR" : "UND"}
+            </span>
+          ) : (
+            <span className="font-mono text-xs text-muted">
+              {prop.streak}G streak
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Prop line + inline adjuster */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-bg px-3 py-2">
+        <div className="flex items-baseline gap-2">
+          <span className="font-mono text-xs text-muted">
+            {direction === "over" ? "OVER" : "UNDER"}
+          </span>
+          <span className="font-mono text-lg font-semibold tabular-nums text-text">
+            {line.toFixed(1)}
+          </span>
+          <span className="font-mono text-xs font-semibold text-accent">
+            {stat}
+          </span>
+          <span className="font-mono text-[10px] text-muted">
+            {prop.isCustomLine
+              ? "Custom"
+              : prop.isLiveBookLine
+                ? "Book"
+                : "Avg"}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label={`Decrease ${player.name} ${stat} line`}
+            onClick={() =>
+              onAdjustLine(prop.key, Math.max(0.5, Number((line - 0.5).toFixed(1))))
+            }
+            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-text hover:border-border-strong"
+          >
+            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Increase ${player.name} ${stat} line`}
+            onClick={() =>
+              onAdjustLine(prop.key, Number((line + 0.5).toFixed(1)))
+            }
+            className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-text hover:border-border-strong"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          {prop.isCustomLine ? (
+            <button
+              type="button"
+              aria-label="Reset line"
+              title="Reset to default line"
+              onClick={() => onResetLine(prop.key)}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center border border-border bg-surface text-muted hover:text-text"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Hit rate summary */}
+      <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+        <div className="border border-border bg-bg px-2.5 py-1.5">
+          <span className="block text-[10px] text-muted">L5 Hit</span>
+          <span
+            className={`font-semibold tabular-nums ${
+              prop.l5Rate >= 0.8 ? "text-[#22c55e]" : "text-text"
+            }`}
+          >
+            {prop.l5Hits}/{prop.l5Total} ({Math.round(prop.l5Rate * 100)}%)
+          </span>
+        </div>
+        <div className="border border-border bg-bg px-2.5 py-1.5">
+          <span className="block text-[10px] text-muted">L10 Hit</span>
+          <span
+            className={`font-semibold tabular-nums ${
+              prop.l10Rate >= 0.7 ? "text-[#22c55e]" : "text-text"
+            }`}
+          >
+            {prop.l10Hits}/{prop.l10Total} ({Math.round(prop.l10Rate * 100)}%)
+          </span>
+        </div>
+        <div className="border border-border bg-bg px-2.5 py-1.5">
+          <span className="block text-[10px] text-muted">L5 Avg / Diff</span>
+          <span className="font-semibold tabular-nums text-text">
+            {prop.l5Avg}{" "}
+            <span
+              className={
+                prop.avgMarginL5 >= 0 ? "text-[#22c55e]" : "text-[#ef4444]"
+              }
+            >
+              ({prop.avgMarginL5 >= 0 ? `+${prop.avgMarginL5}` : prop.avgMarginL5})
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {/* Last 10 visual bar chart */}
+      <button
+        type="button"
+        onClick={() => onInspect(prop)}
+        className="w-full cursor-pointer border border-border bg-bg p-3 text-left transition-colors hover:border-border-strong"
+      >
+        <div className="relative h-24 w-full">
+          {/* Dashed prop line threshold */}
+          <div
+            style={{ bottom: `${linePct}%` }}
+            className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-muted"
+          />
+
+          <div className="flex h-full items-end gap-1.5">
+            {ordered.map((g) => {
+              const heightPct = Math.max(8, Math.min(100, (g.value / maxVal) * 100));
+              return (
+                <div
+                  key={g.gameId}
+                  className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+                >
+                  <span className="font-mono text-[10px] tabular-nums text-text">
+                    {g.value}
+                  </span>
+                  <div
+                    style={{ height: `${heightPct}%` }}
+                    className={`w-full transition-all duration-150 ${
+                      g.hit ? "bg-[#22c55e]" : "bg-[#ef4444]"
+                    }`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-1.5 flex gap-1.5">
+          {ordered.map((g) => (
+            <span
+              key={`${g.gameId}-opp`}
+              className="flex-1 truncate text-center font-mono text-[9px] text-muted"
+            >
+              {g.opponent}
+            </span>
+          ))}
+        </div>
+      </button>
+    </article>
+  );
+}

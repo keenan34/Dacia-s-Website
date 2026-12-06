@@ -1,0 +1,100 @@
+export type NbaStatKey = "PTS" | "REB" | "AST" | "3PM" | "PRA";
+
+export const NBA_STATS: NbaStatKey[] = ["PTS", "REB", "AST", "3PM", "PRA"];
+
+export type PropDirection = "over" | "under";
+
+export interface PlayerGameLog {
+  gameId: string;
+  date: string; // "YYYY-MM-DD"
+  opponent: string; // e.g. "BOS"
+  opponentLogo: string;
+  isHome: boolean;
+  result: string; // e.g. "W 118-109"
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  tpm: number; // 3-pointers made
+  pra: number;
+}
+
+export interface NbaTeamInfo {
+  id: string;
+  abbr: string;
+  name: string;
+  displayName: string;
+  logo: string;
+  record: string;
+  score: string;
+}
+
+export interface NbaGameSummary {
+  id: string;
+  date: string;
+  shortName: string;
+  statusDetail: string;
+  state: "pre" | "in" | "post";
+  home: NbaTeamInfo;
+  away: NbaTeamInfo;
+}
+
+export interface NbaPlayerSlateData {
+  id: string;
+  name: string;
+  position: string;
+  jersey: string;
+  headshot: string;
+  teamId: string;
+  teamAbbr: string;
+  teamLogo: string;
+  gameId: string;
+  opponentAbbr: string;
+  opponentLogo: string;
+  isHome: boolean;
+  injuryStatus: string | null;
+  avgMin: number;
+  logs: PlayerGameLog[]; // newest first (up to 10 games)
+  bookLines?: Partial<Record<NbaStatKey, number>>;
+}
+
+export interface NbaSlateResponse {
+  date: string; // YYYYMMDD
+  games: NbaGameSummary[];
+  players: NbaPlayerSlateData[];
+  oddsSource: "live" | "baseline";
+  fetchedAt: string;
+}
+
+export interface EvaluatedProp {
+  key: string; // `${player.id}:${stat}`
+  player: NbaPlayerSlateData;
+  stat: NbaStatKey;
+  line: number;
+  defaultLine: number;
+  isCustomLine: boolean;
+  isLiveBookLine: boolean;
+  direction: PropDirection;
+  l5Hits: number;
+  l5Total: number;
+  l5Rate: number; // 0..1
+  l10Hits: number;
+  l10Total: number;
+  l10Rate: number; // 0..1
+  streak: number; // consecutive games hitting in `direction` from most recent
+  l5Avg: number;
+  l10Avg: number;
+  avgMarginL5: number;
+  heatingUp: boolean; // L5 avg > L10 avg (for over) or < (for under)
+  hotScore: number;
+  recentValues: Array<{
+    gameId: string;
+    date: string;
+    opponent: string;
+    opponentLogo: string;
+    isHome: boolean;
+    value: number;
+    hit: boolean;
+    min: number;
+  }>;
+}

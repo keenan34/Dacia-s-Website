@@ -1,0 +1,450 @@
+import { useQuery } from "@tanstack/react-query";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useState } from "react";
+import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
+import { PropCard } from "@/features/nba/PropCard";
+import { loadCustomLines, saveCustomLines } from "@/features/nba/storage";
+import { rankHottestProps } from "@/features/nba/streakEngine";
+import {
+  NBA_STATS,
+  type EvaluatedProp,
+  type NbaSlateResponse,
+  type NbaStatKey,
+  type PropDirection,
+} from "@/features/nba/types";
+
+function getCentralTodayIso(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "12";
+  const d = parts.find((p) => p.type === "day")?.value ?? "06";
+  return `${y}-${m}-${d}`;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+async function fetchNbaSlate(isoDate: string): Promise<NbaSlateResponse> {
+  const yyyymmdd = isoDate.replace(/-/g, "");
+  const res = await fetch(`/api/nba/slate?date=${yyyymmdd}`);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading NBA slate`);
+  }
+  return (await res.json()) as NbaSlateResponse;
+}
+
+export function NbaPage() {
+  const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
+  const [view, setView] = useState<"hot" | "games">("hot");
+  const [direction, setDirection] = useState<PropDirection>("over");
+  const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
+  const [minL5Hits, setMinL5Hits] = useState<number>(4);
+  const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
+  const [search, setSearch] = useState("");
+  const [inspectedProp, setInspectedProp] = useState<EvaluatedProp | null>(
+    null,
+  );
+
+  const [customLines, setCustomLines] = useState<Record<string, number>>(() =>
+    loadCustomLines(selectedIsoDate),
+  );
+
+  useEffect(() => {
+    setCustomLines(loadCustomLines(selectedIsoDate));
+    setSelectedGameId("ALL");
+  }, [selectedIsoDate]);
+
+  useEffect(() => {
+    saveCustomLines(selectedIsoDate, customLines);
+  }, [customLines, selectedIsoDate]);
+
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
+    queryKey: ["nba", "slate", selectedIsoDate],
+    queryFn: () => fetchNbaSlate(selectedIsoDate),
+    staleTime: 5 * 60_000,
+  });
+
+  const games = data?.games ?? [];
+  const players = data?.players ?? [];
+
+  // Default to first game when switching into By Game view
+  const activeGameIdForTab =
+    view === "games"
+      ? selectedGameId !== "ALL"
+        ? selectedGameId
+        : (games[0]?.id ?? "ALL")
+      : selectedGameId;
+
+  const rankedProps = useMemo(
+    () =>
+      rankHottestProps({
+        players,
+        direction,
+        statFilter,
+        gameFilter: activeGameIdForTab,
+        minL5Hits: view === "hot" ? minL5Hits : 0,
+        search,
+        customLines,
+      }),
+    [
+      activeGameIdForTab,
+      customLines,
+      direction,
+      minL5Hits,
+      players,
+      search,
+      statFilter,
+      view,
+    ],
+  );
+
+  function handleAdjustLine(key: string, nextLine: number) {
+    setCustomLines((prev) => ({ ...prev, [key]: nextLine }));
+  }
+
+  function handleResetLine(key: string) {
+    setCustomLines((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  return (
+    <div className="min-h-dvh bg-bg text-text">
+      {/* Header */}
+      <header className="sticky top-0 z-20 border-b border-border bg-bg">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 bg-accent px-2.5 py-1 font-brand text-sm font-extrabold italic text-accent-text">
+              <Flame className="h-4 w-4" aria-hidden="true" />
+              NBA Prop Analyzer
+            </span>
+            {data ? (
+              <span className="hidden font-mono text-xs text-muted sm:inline">
+                {games.length} {games.length === 1 ? "game" : "games"} ·{" "}
+                {players.length} players ·{" "}
+                {data.oddsSource === "live" ? "Live book lines" : "Baseline .5 lines"}
+              </span>
+            ) : null}
+          </div>
+
+          {/* Date controls */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Previous day"
+              onClick={() =>
+                setSelectedIsoDate((prev) => shiftIsoDate(prev, -1))
+              }
+              className="flex h-9 w-9 cursor-pointer items-center justify-center border border-border bg-surface text-text hover:border-border-strong"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <input
+              type="date"
+              aria-label="Slate date"
+              value={selectedIsoDate}
+              onChange={(e) => {
+                if (e.target.value) setSelectedIsoDate(e.target.value);
+              }}
+              className="h-9 border border-border bg-surface px-2.5 font-mono text-xs text-text focus:border-text focus:outline-none"
+            />
+            <button
+              type="button"
+              aria-label="Next day"
+              onClick={() =>
+                setSelectedIsoDate((prev) => shiftIsoDate(prev, 1))
+              }
+              className="flex h-9 w-9 cursor-pointer items-center justify-center border border-border bg-surface text-text hover:border-border-strong"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              aria-label="Refresh slate"
+              title="Refresh slate"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center border border-border bg-surface text-muted hover:border-border-strong hover:text-text disabled:opacity-45"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        {/* View mode + direction tabs */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
+            {(
+              [
+                { id: "hot", label: "Hottest Today" },
+                { id: "games", label: "By Game" },
+              ] as const
+            ).map((tab) => {
+              const active = view === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setView(tab.id)}
+                  className={`relative min-h-[42px] cursor-pointer px-5 py-2 text-sm font-medium transition-colors sm:min-h-0 ${
+                    active ? "text-bg" : "text-muted hover:text-text"
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="nba-view-tab"
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 bg-text"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
+            {(["over", "under"] as const).map((dir) => {
+              const active = direction === dir;
+              return (
+                <button
+                  key={dir}
+                  type="button"
+                  onClick={() => setDirection(dir)}
+                  className={`relative min-h-[42px] cursor-pointer px-4 py-2 font-mono text-xs font-semibold uppercase transition-colors sm:min-h-0 ${
+                    active ? "text-accent-text" : "text-muted hover:text-text"
+                  }`}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="nba-dir-tab"
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 bg-accent"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{dir}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Game strip with official NBA team logos */}
+        {games.length > 0 ? (
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {view === "hot" ? (
+              <button
+                type="button"
+                onClick={() => setSelectedGameId("ALL")}
+                className={`shrink-0 cursor-pointer border px-3.5 py-2.5 text-left transition-colors ${
+                  selectedGameId === "ALL"
+                    ? "border-text bg-surface-hover text-text"
+                    : "border-border bg-surface text-muted hover:border-border-strong"
+                }`}
+              >
+                <span className="block text-xs font-semibold">All Games</span>
+                <span className="font-mono text-[11px] text-muted">
+                  {games.length} slate
+                </span>
+              </button>
+            ) : null}
+
+            {games.map((g) => {
+              const active = activeGameIdForTab === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setSelectedGameId(g.id)}
+                  className={`shrink-0 cursor-pointer border px-3.5 py-2 text-left transition-colors ${
+                    active
+                      ? "border-accent bg-surface-hover text-text"
+                      : "border-border bg-surface text-muted hover:border-border-strong hover:text-text"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
+                      <img
+                        src={g.away.logo}
+                        alt={g.away.abbr}
+                        className="h-5 w-5 object-contain"
+                      />
+                      {g.away.abbr}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted">@</span>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
+                      <img
+                        src={g.home.logo}
+                        alt={g.home.abbr}
+                        className="h-5 w-5 object-contain"
+                      />
+                      {g.home.abbr}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-mono text-[10px] text-muted">
+                    {g.statusDetail}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {/* Filter bar: Stat pills + Min L5 + Search */}
+        <div className="flex flex-col gap-3 border border-border bg-surface p-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["ALL", ...NBA_STATS] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatFilter(st)}
+                className={`cursor-pointer border px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
+                  statFilter === st
+                    ? "border-text bg-text text-bg"
+                    : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+
+            {view === "hot" ? (
+              <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+                {[
+                  { val: 0, label: "All" },
+                  { val: 4, label: "4/5+" },
+                  { val: 5, label: "5/5" },
+                ].map((opt) => (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => setMinL5Hits(opt.val)}
+                    className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                      minL5Hits === opt.val
+                        ? "border-accent bg-accent text-accent-text"
+                        : "border-border bg-bg text-muted hover:text-text"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="relative w-full lg:max-w-xs">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search player or team..."
+              aria-label="Search player or team"
+              className="min-h-[40px] w-full border border-border bg-bg py-1.5 pr-9 pl-9 text-base text-text placeholder:text-muted focus:border-text focus:outline-none sm:min-h-0 sm:text-sm"
+            />
+            {search ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-2.5 text-muted hover:text-text"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Results */}
+        {isLoading ? (
+          <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
+            Loading today&apos;s NBA slate and last-10 game logs...
+          </div>
+        ) : error ? (
+          <div
+            role="alert"
+            className="border border-danger bg-surface p-5 text-sm text-danger"
+          >
+            Could not load NBA slate:{" "}
+            {error instanceof Error ? error.message : "Unknown error"}
+          </div>
+        ) : games.length === 0 ? (
+          <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
+            No NBA games scheduled for {selectedIsoDate}. Try another date above.
+          </div>
+        ) : rankedProps.length === 0 ? (
+          <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
+            No props match your current filters. Try lowering the L5 filter to{" "}
+            <button
+              type="button"
+              onClick={() => setMinL5Hits(0)}
+              className="cursor-pointer text-accent underline"
+            >
+              All
+            </button>
+            .
+          </div>
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between text-xs text-muted">
+              <span>
+                Showing top {Math.min(rankedProps.length, 48)} of{" "}
+                {rankedProps.length} props (tap any player for full L10 log)
+              </span>
+              <span className="font-mono">Matchups vary — verify injury news</span>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rankedProps.slice(0, 48).map((prop) => (
+                <PropCard
+                  key={prop.key}
+                  prop={prop}
+                  onAdjustLine={handleAdjustLine}
+                  onResetLine={handleResetLine}
+                  onInspect={setInspectedProp}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </main>
+
+      <AnimatePresence>
+        {inspectedProp ? (
+          <PlayerLogModal
+            prop={inspectedProp}
+            onClose={() => setInspectedProp(null)}
+          />
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export default NbaPage;
