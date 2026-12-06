@@ -233,10 +233,10 @@ export function ParkingPage() {
         },
       });
 
-      // 2. Residential permit blocks (loads immediately)
+      // 2. Residential permit blocks (loaded via main-thread fetch so MapLibre blob worker never fails on relative URLs)
       map.addSource("permit-blocks", {
         type: "geojson",
-        data: "/data/permit-blocks.geojson",
+        data: { type: "FeatureCollection", features: [] },
       });
       map.addLayer({
         id: "permit-blocks-line",
@@ -250,13 +250,13 @@ export function ParkingPage() {
             ["linear"],
             ["zoom"],
             11,
-            1.4,
+            2,
             14,
-            3,
+            4,
             17,
-            5.5,
+            7,
           ],
-          "line-opacity": 0.92,
+          "line-opacity": 0.95,
         },
       });
 
@@ -277,9 +277,9 @@ export function ParkingPage() {
             ["linear"],
             ["zoom"],
             11,
-            2.5,
+            3,
             15,
-            5,
+            6,
           ],
           "line-opacity": 0.95,
         },
@@ -288,7 +288,7 @@ export function ParkingPage() {
       // 4. Winter Overnight Ban (red overlay)
       map.addSource("winter-ban", {
         type: "geojson",
-        data: "/data/winter-ban.geojson",
+        data: { type: "FeatureCollection", features: [] },
       });
       map.addLayer({
         id: "winter-ban-line",
@@ -302,19 +302,19 @@ export function ParkingPage() {
             ["linear"],
             ["zoom"],
             10,
-            2,
+            2.5,
             15,
-            4.5,
+            5,
           ],
           "line-dasharray": [2, 1.5],
-          "line-opacity": 0.45,
+          "line-opacity": 0.55,
         },
       });
 
       // 5. 2-Inch Snow Ban Routes (red overlay)
       map.addSource("snow-routes", {
         type: "geojson",
-        data: "/data/snow-routes.geojson",
+        data: { type: "FeatureCollection", features: [] },
       });
       map.addLayer({
         id: "snow-routes-line",
@@ -332,11 +332,11 @@ export function ParkingPage() {
             ["linear"],
             ["zoom"],
             10,
-            1.8,
+            2,
             15,
-            4,
+            4.5,
           ],
-          "line-opacity": 0.8,
+          "line-opacity": 0.85,
         },
       });
 
@@ -352,21 +352,37 @@ export function ParkingPage() {
 
       setMapReady(true);
 
-      // Lazy-load free blocks in the background so initial paint is instant
-      fetch("/data/free-blocks.geojson")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((geojson) => {
-          if (!geojson || !mapRef.current) return;
-          const src = mapRef.current.getSource("free-blocks") as
-            | GeoJSONSource
-            | undefined;
-          if (src) {
-            src.setData(geojson);
-            setFreeLoaded(true);
-          }
-        })
+      const loadGeoJsonIntoSource = async (url: string, sourceId: string) => {
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading ${url}`);
+        }
+        const geojson = await res.json();
+        if (!mapRef.current) return;
+        const src = mapRef.current.getSource(sourceId) as
+          | GeoJSONSource
+          | undefined;
+        if (src) {
+          src.setData(geojson);
+        }
+      };
+
+      // Load permit zones + winter/snow bans immediately
+      Promise.all([
+        loadGeoJsonIntoSource("/data/permit-blocks.geojson", "permit-blocks"),
+        loadGeoJsonIntoSource("/data/winter-ban.geojson", "winter-ban"),
+        loadGeoJsonIntoSource("/data/snow-routes.geojson", "snow-routes"),
+      ]).catch((err) => {
+        setMapError(
+          err instanceof Error ? err.message : "Failed to load parking layers.",
+        );
+      });
+
+      // Lazy-load free blocks right after
+      loadGeoJsonIntoSource("/data/free-blocks.geojson", "free-blocks")
+        .then(() => setFreeLoaded(true))
         .catch(() => {
-          // Ignore background load error
+          // Ignore optional free-blocks background error
         });
     });
 
