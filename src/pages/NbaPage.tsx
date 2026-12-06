@@ -9,9 +9,15 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { BetSlipBar } from "@/features/nba/BetSlipBar";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard } from "@/features/nba/PropCard";
-import { loadCustomLines, saveCustomLines } from "@/features/nba/storage";
+import {
+  loadCustomLines,
+  loadSlip,
+  saveCustomLines,
+  saveSlip,
+} from "@/features/nba/storage";
 import { evaluateProp, rankHottestProps } from "@/features/nba/streakEngine";
 import {
   NBA_STATS,
@@ -19,6 +25,7 @@ import {
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
+  type SlipLeg,
 } from "@/features/nba/types";
 
 function getCentralTodayIso(): string {
@@ -68,9 +75,11 @@ export function NbaPage() {
   const [customLines, setCustomLines] = useState<Record<string, number>>(() =>
     loadCustomLines(selectedIsoDate),
   );
+  const [slip, setSlip] = useState<SlipLeg[]>(() => loadSlip(selectedIsoDate));
 
   useEffect(() => {
     setCustomLines(loadCustomLines(selectedIsoDate));
+    setSlip(loadSlip(selectedIsoDate));
     setSelectedGameId("ALL");
     setSelectedPlayerId(null);
     setLockedOrderKeys(null);
@@ -91,6 +100,10 @@ export function NbaPage() {
   useEffect(() => {
     saveCustomLines(selectedIsoDate, customLines);
   }, [customLines, selectedIsoDate]);
+
+  useEffect(() => {
+    saveSlip(selectedIsoDate, slip);
+  }, [selectedIsoDate, slip]);
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["nba", "slate", selectedIsoDate],
@@ -197,6 +210,13 @@ export function NbaPage() {
   function handleAdjustLine(key: string, nextLine: number) {
     setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
     setCustomLines((prev) => ({ ...prev, [key]: nextLine }));
+    setSlip((prev) =>
+      prev.map((leg) =>
+        `${leg.playerId}:${leg.stat}` === key
+          ? { ...leg, line: nextLine }
+          : leg,
+      ),
+    );
   }
 
   function handleResetLine(key: string) {
@@ -206,6 +226,44 @@ export function NbaPage() {
       delete next[key];
       return next;
     });
+  }
+
+  const slipIds = useMemo(() => new Set(slip.map((l) => l.id)), [slip]);
+
+  function handleToggleSlip(prop: EvaluatedProp) {
+    const legId = `${prop.player.id}:${prop.stat}:${prop.direction}`;
+    setSlip((prev) => {
+      if (prev.some((l) => l.id === legId)) {
+        return prev.filter((l) => l.id !== legId);
+      }
+      const nextLeg: SlipLeg = {
+        id: legId,
+        playerId: prop.player.id,
+        playerName: prop.player.name,
+        headshot: prop.player.headshot,
+        teamAbbr: prop.player.teamAbbr,
+        teamLogo: prop.player.teamLogo,
+        opponentAbbr: prop.player.opponentAbbr,
+        opponentLogo: prop.player.opponentLogo,
+        isHome: prop.player.isHome,
+        stat: prop.stat,
+        direction: prop.direction,
+        line: prop.line,
+        l5Hits: prop.l5Hits,
+        l5Total: prop.l5Total,
+        streak: prop.streak,
+        bookLinks: prop.player.bookLinks?.[prop.stat],
+      };
+      return [...prev, nextLeg];
+    });
+  }
+
+  function handleRemoveSlipLeg(id: string) {
+    setSlip((prev) => prev.filter((l) => l.id !== id));
+  }
+
+  function handleClearSlip() {
+    setSlip([]);
   }
 
   return (
@@ -275,7 +333,11 @@ export function NbaPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <main
+        className={`mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 ${
+          slip.length > 0 ? "pb-28 sm:pb-24" : ""
+        }`}
+      >
         {/* View mode + direction tabs */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
@@ -634,19 +696,30 @@ export function NbaPage() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {displayedProps.map((prop) => (
-                <PropCard
-                  key={prop.key}
-                  prop={prop}
-                  onAdjustLine={handleAdjustLine}
-                  onResetLine={handleResetLine}
-                  onInspect={setInspectedProp}
-                />
-              ))}
+              {displayedProps.map((prop) => {
+                const legId = `${prop.player.id}:${prop.stat}:${prop.direction}`;
+                return (
+                  <PropCard
+                    key={prop.key}
+                    prop={prop}
+                    isInSlip={slipIds.has(legId)}
+                    onAdjustLine={handleAdjustLine}
+                    onResetLine={handleResetLine}
+                    onToggleSlip={handleToggleSlip}
+                    onInspect={setInspectedProp}
+                  />
+                );
+              })}
             </div>
           </>
         )}
       </main>
+
+      <BetSlipBar
+        legs={slip}
+        onRemoveLeg={handleRemoveSlipLeg}
+        onClearSlip={handleClearSlip}
+      />
 
       <AnimatePresence>
         {inspectedProp ? (

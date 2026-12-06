@@ -1,18 +1,22 @@
-import { Flame, Minus, Plus, RotateCcw } from "lucide-react";
+import { Check, Flame, Minus, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import type { EvaluatedProp } from "./types";
 
 interface PropCardProps {
   prop: EvaluatedProp;
+  isInSlip: boolean;
   onAdjustLine: (key: string, nextLine: number) => void;
   onResetLine: (key: string) => void;
+  onToggleSlip: (prop: EvaluatedProp) => void;
   onInspect: (prop: EvaluatedProp) => void;
 }
 
 export function PropCard({
   prop,
+  isInSlip,
   onAdjustLine,
   onResetLine,
+  onToggleSlip,
   onInspect,
 }: PropCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -256,6 +260,30 @@ export function PropCard({
             </span>
           ))}
         </div>
+      </button>
+
+      {/* Add to Slip action */}
+      <button
+        type="button"
+        onClick={() => onToggleSlip(prop)}
+        className={`flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 border px-3 py-2 font-mono text-xs font-semibold transition-colors ${
+          isInSlip
+            ? "border-accent bg-accent text-accent-text"
+            : "border-border bg-bg text-text hover:border-text"
+        }`}
+      >
+        {isInSlip ? (
+          <>
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            In Slip ({direction === "over" ? "O" : "U"}
+            {line.toFixed(1)} {stat})
+          </>
+        ) : (
+          <>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Add to Slip
+          </>
+        )}
       </button>
     </article>
   );

@@ -76,6 +76,28 @@ export interface NbaPlayerSlateData {
   avgMin: number;
   logs: PlayerGameLog[]; // newest first (up to 10 games)
   bookLines?: Partial<Record<NbaStatKey, number>>;
+  bookLinks?: Partial<
+    Record<NbaStatKey, { draftkings?: string; fanduel?: string }>
+  >;
+}
+
+export interface SlipLeg {
+  id: string; // `${playerId}:${stat}:${direction}`
+  playerId: string;
+  playerName: string;
+  headshot: string;
+  teamAbbr: string;
+  teamLogo: string;
+  opponentAbbr: string;
+  opponentLogo: string;
+  isHome: boolean;
+  stat: NbaStatKey;
+  direction: PropDirection;
+  line: number;
+  l5Hits: number;
+  l5Total: number;
+  streak: number;
+  bookLinks?: { draftkings?: string; fanduel?: string };
 }
 
 export interface NbaSlateResponse {

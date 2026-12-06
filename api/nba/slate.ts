@@ -255,16 +255,24 @@ type BookStatKey =
 interface OddsEventPayload {
   bookmakers?: Array<{
     key?: string;
+    link?: string;
     markets?: Array<{
       key?: string;
+      link?: string;
       outcomes?: Array<{
         name?: string;
         description?: string;
         point?: number;
         line_type?: string;
+        link?: string;
       }>;
     }>;
   }>;
+}
+
+interface PlayerOddsEntry {
+  lines: Partial<Record<BookStatKey, number>>;
+  links: Partial<Record<BookStatKey, { draftkings?: string; fanduel?: string }>>;
 }
 
 const MARKET_KEY_MAP: Record<string, BookStatKey> = {
@@ -283,7 +291,7 @@ const REQUESTED_MARKETS =
 
 function mergeEventOddsIntoMap(
   odds: OddsEventPayload | null,
-  map: Map<string, Partial<Record<BookStatKey, number>>>,
+  map: Map<string, PlayerOddsEntry>,
 ) {
   if (!odds?.bookmakers?.length) return;
 
@@ -302,6 +310,7 @@ function mergeEventOddsIntoMap(
   });
 
   for (const book of sortedBooks) {
+    const bookKey = (book.key ?? "").toLowerCase();
     for (const market of book.markets ?? []) {
       const stat = market.key ? MARKET_KEY_MAP[market.key] : undefined;
       if (!stat) continue;
@@ -315,11 +324,22 @@ function mergeEventOddsIntoMap(
           typeof out.point === "number"
         ) {
           const norm = normalizeName(out.description);
-          const cur = map.get(norm) ?? {};
-          if (cur[stat] === undefined) {
-            cur[stat] = out.point;
-            map.set(norm, cur);
+          const cur: PlayerOddsEntry = map.get(norm) ?? {
+            lines: {},
+            links: {},
+          };
+          if (cur.lines[stat] === undefined) {
+            cur.lines[stat] = out.point;
           }
+          const deepLink = out.link || market.link || book.link;
+          if (deepLink && (bookKey === "draftkings" || bookKey === "fanduel")) {
+            const statLinks = cur.links[stat] ?? {};
+            if (!statLinks[bookKey]) {
+              statLinks[bookKey] = deepLink;
+              cur.links[stat] = statLinks;
+            }
+          }
+          map.set(norm, cur);
         }
       }
     }
@@ -329,8 +349,8 @@ function mergeEventOddsIntoMap(
 async function fetchPropLineOdds(
   apiKey: string,
   slateTeamNames: Set<string>,
-): Promise<Map<string, Partial<Record<BookStatKey, number>>>> {
-  const map = new Map<string, Partial<Record<BookStatKey, number>>>();
+): Promise<Map<string, PlayerOddsEntry>> {
+  const map = new Map<string, PlayerOddsEntry>();
   const headers = { "X-API-Key": apiKey };
 
   const rawEvents = await fetchJson<
@@ -370,8 +390,8 @@ async function fetchPropLineOdds(
 
 async function fetchTheOddsApiLines(
   apiKey: string,
-): Promise<Map<string, Partial<Record<BookStatKey, number>>>> {
-  const map = new Map<string, Partial<Record<BookStatKey, number>>>();
+): Promise<Map<string, PlayerOddsEntry>> {
+  const map = new Map<string, PlayerOddsEntry>();
 
   const events = await fetchJson<Array<{ id: string }>>(
     `https://api.the-odds-api.com/v4/sports/basketball_nba/events?apiKey=${encodeURIComponent(apiKey)}`,
@@ -517,7 +537,7 @@ export async function buildNbaSlatePayload(
     ? fetchPropLineOdds(keys.propLineApiKey, slateTeamNames)
     : keys?.oddsApiKey
       ? fetchTheOddsApiLines(keys.oddsApiKey)
-      : Promise.resolve(new Map<string, Partial<Record<BookStatKey, number>>>());
+      : Promise.resolve(new Map<string, PlayerOddsEntry>());
 
   const [rosters, liveOddsMap] = await Promise.all([
     mapWithConcurrency(teamIds, 10, async (teamId) => {
@@ -585,7 +605,9 @@ export async function buildNbaSlatePayload(
     const teamMeta = teamToGame.get(cand.teamId);
     if (!teamMeta) return null;
 
-    const bookLines = liveOddsMap.get(normalizeName(cand.name));
+    const oddsEntry = liveOddsMap.get(normalizeName(cand.name));
+    const hasLinks =
+      oddsEntry && Object.keys(oddsEntry.links).length > 0;
 
     return {
       id: cand.id,
@@ -603,7 +625,8 @@ export async function buildNbaSlatePayload(
       injuryStatus: cand.injuryStatus,
       avgMin: Number(avgMin.toFixed(1)),
       logs,
-      ...(bookLines ? { bookLines } : {}),
+      ...(oddsEntry ? { bookLines: oddsEntry.lines } : {}),
+      ...(hasLinks ? { bookLinks: oddsEntry.links } : {}),
     };
   });
 
