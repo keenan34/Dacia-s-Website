@@ -354,7 +354,7 @@ export function ParkingPage() {
             17,
             7.5,
           ],
-          "line-opacity": 0.95,
+          "line-opacity": 1,
         },
       });
       map.addLayer({
@@ -398,7 +398,7 @@ export function ParkingPage() {
             15,
             6,
           ],
-          "line-opacity": 0.95,
+          "line-opacity": 1,
         },
       });
       map.addLayer({
@@ -727,13 +727,8 @@ export function ParkingPage() {
       "visibility",
       showMeters ? "visible" : "none",
     );
-    const meterColorExpr: ExpressionSpecification = [
-      "case",
-      ["==", ["get", "mc"], 1],
-      centralMeterActive ? COLOR_METER : COLOR_FREE,
-      neighborhoodMeterActive ? COLOR_METER : COLOR_FREE,
-    ];
-    map.setPaintProperty("meter-blocks-line", "line-color", meterColorExpr);
+    // Always render metered roads as solid blue so they stand out clearly at any hour
+    map.setPaintProperty("meter-blocks-line", "line-color", COLOR_METER);
     if (onlyFreeNow) {
       if (centralMeterActive && neighborhoodMeterActive) {
         map.setFilter("meter-blocks-line", ["==", ["get", "id"], "__none__"]);
@@ -758,7 +753,7 @@ export function ParkingPage() {
     if (showMeters && meteredIds.length > 0) {
       permitColorCases.push(
         ["in", ["get", "id"], ["literal", meteredIds]],
-        neighborhoodMeterActive ? COLOR_METER : COLOR_FREE,
+        COLOR_METER,
       );
     }
     if (activeZones.length > 0) {
@@ -818,7 +813,7 @@ export function ParkingPage() {
         map.setPaintProperty("free-blocks-line", "line-color", [
           "case",
           ["in", ["get", "id"], ["literal", meteredIds]],
-          neighborhoodMeterActive ? COLOR_METER : COLOR_FREE,
+          COLOR_METER,
           COLOR_FREE,
         ]);
         if (onlyFreeNow && neighborhoodMeterActive) {
@@ -846,12 +841,7 @@ export function ParkingPage() {
       "visibility",
       showMeters ? "visible" : "none",
     );
-    map.setPaintProperty("drawn-meters-line", "line-color", [
-      "case",
-      ["==", ["get", "active"], 1],
-      COLOR_METER,
-      COLOR_FREE,
-    ]);
+    map.setPaintProperty("drawn-meters-line", "line-color", COLOR_METER);
     if (onlyFreeNow) {
       map.setFilter("drawn-meters-line", ["==", ["get", "active"], 0]);
       map.setFilter("drawn-meters-label", ["==", ["get", "active"], 0]);
