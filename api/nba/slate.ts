@@ -29,12 +29,16 @@ function formatTodayYyyymmdd(): string {
   return `${y}${m}${d}`;
 }
 
-async function fetchJson<T>(url: string, timeoutMs = 8000): Promise<T | null> {
+async function fetchJson<T>(
+  url: string,
+  timeoutMs = 8000,
+  extraHeaders?: Record<string, string>,
+): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
-      headers: ESPN_HEADERS,
+      headers: extraHeaders ? { ...ESPN_HEADERS, ...extraHeaders } : ESPN_HEADERS,
       signal: controller.signal,
     });
     if (!res.ok) return null;
@@ -194,54 +198,59 @@ function extractLast10Logs(gl: EspnGamelogResponse | null) {
   return rawLogs.slice(0, 10);
 }
 
-async function fetchLiveOddsLines(
-  apiKey: string,
-): Promise<Map<string, Partial<Record<"PTS" | "REB" | "AST" | "3PM", number>>>> {
-  const map = new Map<
-    string,
-    Partial<Record<"PTS" | "REB" | "AST" | "3PM", number>>
-  >();
+type BookStatKey = "PTS" | "REB" | "AST" | "3PM" | "PRA";
 
-  const events = await fetchJson<Array<{ id: string }>>(
-    `https://api.the-odds-api.com/v4/sports/basketball_nba/events?apiKey=${encodeURIComponent(apiKey)}`,
-    6000,
-  );
-  if (!events || events.length === 0) return map;
-
-  const marketKeyMap: Record<string, "PTS" | "REB" | "AST" | "3PM"> = {
-    player_points: "PTS",
-    player_rebounds: "REB",
-    player_assists: "AST",
-    player_threes: "3PM",
-  };
-
-  await mapWithConcurrency(events.slice(0, 10), 4, async (ev) => {
-    const odds = await fetchJson<{
-      bookmakers?: Array<{
-        key?: string;
-        markets?: Array<{
-          key?: string;
-          outcomes?: Array<{
-            name?: string;
-            description?: string;
-            point?: number;
-          }>;
-        }>;
+interface OddsEventPayload {
+  bookmakers?: Array<{
+    key?: string;
+    markets?: Array<{
+      key?: string;
+      outcomes?: Array<{
+        name?: string;
+        description?: string;
+        point?: number;
+        line_type?: string;
       }>;
-    }>(
-      `https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?apiKey=${encodeURIComponent(apiKey)}&regions=us&markets=player_points,player_rebounds,player_assists,player_threes&oddsFormat=american`,
-      6000,
-    );
+    }>;
+  }>;
+}
 
-    const book =
-      odds?.bookmakers?.find(
-        (b) => b.key === "draftkings" || b.key === "fanduel",
-      ) ?? odds?.bookmakers?.[0];
+const MARKET_KEY_MAP: Record<string, BookStatKey> = {
+  player_points: "PTS",
+  player_rebounds: "REB",
+  player_assists: "AST",
+  player_threes: "3PM",
+  player_points_rebounds_assists: "PRA",
+};
 
-    for (const market of book?.markets ?? []) {
-      const stat = market.key ? marketKeyMap[market.key] : undefined;
+function mergeEventOddsIntoMap(
+  odds: OddsEventPayload | null,
+  map: Map<string, Partial<Record<BookStatKey, number>>>,
+) {
+  if (!odds?.bookmakers?.length) return;
+
+  const preferredOrder = [
+    "draftkings",
+    "fanduel",
+    "betmgm",
+    "caesars",
+    "prizepicks",
+    "underdog",
+  ];
+  const sortedBooks = [...odds.bookmakers].sort((a, b) => {
+    const ia = preferredOrder.indexOf((a.key ?? "").toLowerCase());
+    const ib = preferredOrder.indexOf((b.key ?? "").toLowerCase());
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+
+  for (const book of sortedBooks) {
+    for (const market of book.markets ?? []) {
+      const stat = market.key ? MARKET_KEY_MAP[market.key] : undefined;
       if (!stat) continue;
+
       for (const out of market.outcomes ?? []) {
+        // Ignore alternate/milestone ladder lines when line_type is provided
+        if (out.line_type && out.line_type !== "main") continue;
         if (
           out.name === "Over" &&
           out.description &&
@@ -256,6 +265,72 @@ async function fetchLiveOddsLines(
         }
       }
     }
+  }
+}
+
+async function fetchPropLineOdds(
+  apiKey: string,
+  slateTeamNames: Set<string>,
+): Promise<Map<string, Partial<Record<BookStatKey, number>>>> {
+  const map = new Map<string, Partial<Record<BookStatKey, number>>>();
+  const headers = { "X-API-Key": apiKey };
+
+  const rawEvents = await fetchJson<
+    | Array<{ id: string; home_team?: string; away_team?: string }>
+    | { events?: Array<{ id: string; home_team?: string; away_team?: string }> }
+  >("https://api.prop-line.com/v1/sports/basketball_nba/events", 6000, headers);
+
+  const allEvents = Array.isArray(rawEvents)
+    ? rawEvents
+    : (rawEvents?.events ?? []);
+  if (allEvents.length === 0) return map;
+
+  // Match only events whose teams are on the requested slate (saves API calls)
+  const matching =
+    slateTeamNames.size > 0
+      ? allEvents.filter(
+          (ev) =>
+            (ev.home_team && slateTeamNames.has(normalizeName(ev.home_team))) ||
+            (ev.away_team && slateTeamNames.has(normalizeName(ev.away_team))),
+        )
+      : allEvents;
+
+  const targetEvents = (matching.length > 0 ? matching : allEvents).slice(0, 15);
+  const markets =
+    "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists";
+
+  await mapWithConcurrency(targetEvents, 5, async (ev) => {
+    const odds = await fetchJson<OddsEventPayload>(
+      `https://api.prop-line.com/v1/sports/basketball_nba/events/${encodeURIComponent(ev.id)}/odds?markets=${markets}`,
+      7000,
+      headers,
+    );
+    mergeEventOddsIntoMap(odds, map);
+  });
+
+  return map;
+}
+
+async function fetchTheOddsApiLines(
+  apiKey: string,
+): Promise<Map<string, Partial<Record<BookStatKey, number>>>> {
+  const map = new Map<string, Partial<Record<BookStatKey, number>>>();
+
+  const events = await fetchJson<Array<{ id: string }>>(
+    `https://api.the-odds-api.com/v4/sports/basketball_nba/events?apiKey=${encodeURIComponent(apiKey)}`,
+    6000,
+  );
+  if (!events || events.length === 0) return map;
+
+  const markets =
+    "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists";
+
+  await mapWithConcurrency(events.slice(0, 12), 4, async (ev) => {
+    const odds = await fetchJson<OddsEventPayload>(
+      `https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?apiKey=${encodeURIComponent(apiKey)}&regions=us&markets=${markets}&oddsFormat=american`,
+      6000,
+    );
+    mergeEventOddsIntoMap(odds, map);
   });
 
   return map;
@@ -263,7 +338,7 @@ async function fetchLiveOddsLines(
 
 export async function buildNbaSlatePayload(
   requestedDate?: string,
-  oddsApiKey?: string,
+  keys?: { propLineApiKey?: string; oddsApiKey?: string },
 ) {
   const date =
     requestedDate && /^\d{8}$/.test(requestedDate)
@@ -374,8 +449,20 @@ export async function buildNbaSlatePayload(
     };
   }
 
+  const slateTeamNames = new Set<string>();
+  for (const g of games) {
+    slateTeamNames.add(normalizeName(g.home.displayName));
+    slateTeamNames.add(normalizeName(g.away.displayName));
+  }
+
   // Fetch team rosters + optional live odds in parallel
   const teamIds = Array.from(teamToGame.keys());
+  const oddsPromise = keys?.propLineApiKey
+    ? fetchPropLineOdds(keys.propLineApiKey, slateTeamNames)
+    : keys?.oddsApiKey
+      ? fetchTheOddsApiLines(keys.oddsApiKey)
+      : Promise.resolve(new Map<string, Partial<Record<BookStatKey, number>>>());
+
   const [rosters, liveOddsMap] = await Promise.all([
     mapWithConcurrency(teamIds, 10, async (teamId) => {
       const data = await fetchJson<{
@@ -393,10 +480,10 @@ export async function buildNbaSlatePayload(
       );
       return { teamId, athletes: data?.athletes ?? [] };
     }),
-    oddsApiKey ? fetchLiveOddsLines(oddsApiKey) : Promise.resolve(new Map()),
+    oddsPromise,
   ]);
 
-  // Select up to 8 active (non-Out) candidates per team for gamelog lookup
+  // Include all active (non-Out) roster players so alphabetical order never drops late-alphabet stars
   const candidates: Array<{
     id: string;
     name: string;
@@ -412,7 +499,7 @@ export async function buildNbaSlatePayload(
       const inj = a.injuries?.[0]?.status?.toLowerCase() ?? "";
       return inj !== "out";
     });
-    for (const a of healthy.slice(0, 9)) {
+    for (const a of healthy) {
       candidates.push({
         id: a.id,
         name: a.displayName,
@@ -426,7 +513,7 @@ export async function buildNbaSlatePayload(
   }
 
   // Fetch L10 gamelogs concurrently
-  const rawPlayers = await mapWithConcurrency(candidates, 18, async (cand) => {
+  const rawPlayers = await mapWithConcurrency(candidates, 24, async (cand) => {
     const gl = await fetchJson<EspnGamelogResponse>(
       `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
       7000,
@@ -484,16 +571,16 @@ export default async function handler(
   try {
     const url = new URL(req.url ?? "/api/nba/slate", "http://localhost");
     const dateParam = url.searchParams.get("date") ?? undefined;
-    const payload = await buildNbaSlatePayload(
-      dateParam,
-      process.env.ODDS_API_KEY,
-    );
+    const payload = await buildNbaSlatePayload(dateParam, {
+      propLineApiKey: process.env.PROPLINE_API_KEY,
+      oddsApiKey: process.env.ODDS_API_KEY,
+    });
 
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json");
     res.setHeader(
       "Cache-Control",
-      "public, s-maxage=300, stale-while-revalidate=600",
+      "public, s-maxage=900, stale-while-revalidate=1800",
     );
     res.end(JSON.stringify(payload));
   } catch (err) {
