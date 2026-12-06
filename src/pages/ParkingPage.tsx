@@ -57,7 +57,7 @@ const CHICAGO_CENTER: [number, number] = [-87.65, 41.895];
 const COLOR_FREE = "#22c55e";
 const COLOR_PERMIT = "#eab308";
 const COLOR_METER = "#3b82f6";
-const COLOR_UNKNOWN = "#71717a";
+const COLOR_UNKNOWN = "#a1a1aa";
 const COLOR_BAN = "#ef4444";
 
 function formatSliderTime(minutes: number): string {
@@ -161,6 +161,7 @@ export function ParkingPage() {
         container: mapContainerRef.current,
         style: {
           version: 8,
+          glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
           sources: {
             osm: {
               type: "raster",
@@ -266,6 +267,25 @@ export function ParkingPage() {
           "line-opacity": 0.95,
         },
       });
+      map.addLayer({
+        id: "permit-blocks-label",
+        type: "symbol",
+        source: "permit-blocks",
+        minzoom: 14,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": ["concat", "Z", ["get", "zn"]],
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "symbol-spacing": 140,
+          "text-allow-overlap": false,
+        },
+        paint: {
+          "text-color": COLOR_UNKNOWN,
+          "text-halo-color": "#0b0b0c",
+          "text-halo-width": 2,
+        },
+      });
 
       // 3. User-drawn manual metered blocks
       map.addSource("drawn-meters", {
@@ -289,6 +309,24 @@ export function ParkingPage() {
             6,
           ],
           "line-opacity": 0.95,
+        },
+      });
+      map.addLayer({
+        id: "drawn-meters-label",
+        type: "symbol",
+        source: "drawn-meters",
+        minzoom: 13.5,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": "METER",
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "symbol-spacing": 120,
+        },
+        paint: {
+          "text-color": "#ffffff",
+          "text-halo-color": "#1d4ed8",
+          "text-halo-width": 2,
         },
       });
 
@@ -315,6 +353,24 @@ export function ParkingPage() {
           ],
           "line-dasharray": [2, 1.5],
           "line-opacity": 0.55,
+        },
+      });
+      map.addLayer({
+        id: "winter-ban-label",
+        type: "symbol",
+        source: "winter-ban",
+        minzoom: 12.5,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": "3AM–7AM WINTER BAN",
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "symbol-spacing": 240,
+        },
+        paint: {
+          "text-color": "#fca5a5",
+          "text-halo-color": "#0b0b0c",
+          "text-halo-width": 2,
         },
       });
 
@@ -344,6 +400,25 @@ export function ParkingPage() {
             4.5,
           ],
           "line-opacity": 0.85,
+        },
+      });
+      map.addLayer({
+        id: "snow-routes-label",
+        type: "symbol",
+        source: "snow-routes",
+        minzoom: 12.5,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": '2" SNOW ROUTE',
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 11,
+          "symbol-spacing": 240,
+          visibility: "none",
+        },
+        paint: {
+          "text-color": "#fca5a5",
+          "text-halo-color": "#0b0b0c",
+          "text-halo-width": 2,
         },
       });
 
@@ -565,12 +640,15 @@ export function ParkingPage() {
         : COLOR_UNKNOWN;
 
     map.setPaintProperty("permit-blocks-line", "line-color", permitColorExpr);
+    map.setPaintProperty("permit-blocks-label", "text-color", permitColorExpr);
 
     // Filter for "Show only free right now" on permit blocks
     if (!showPermits) {
       map.setLayoutProperty("permit-blocks-line", "visibility", "none");
+      map.setLayoutProperty("permit-blocks-label", "visibility", "none");
     } else {
       map.setLayoutProperty("permit-blocks-line", "visibility", "visible");
+      map.setLayoutProperty("permit-blocks-label", "visibility", "visible");
       if (onlyFreeNow) {
         const freeConditions: unknown[] = [];
         if (freeZones.length > 0) {
@@ -579,16 +657,15 @@ export function ParkingPage() {
         if (showMeters && !neighborhoodMeterActive && meteredIds.length > 0) {
           freeConditions.push(["in", ["get", "id"], ["literal", meteredIds]]);
         }
-        if (freeConditions.length === 0) {
-          map.setFilter("permit-blocks-line", ["==", ["get", "id"], "__none__"]);
-        } else {
-          map.setFilter("permit-blocks-line", [
-            "any",
-            ...freeConditions,
-          ] as ExpressionSpecification);
-        }
+        const filterExpr: ExpressionSpecification =
+          freeConditions.length === 0
+            ? ["==", ["get", "id"], "__none__"]
+            : (["any", ...freeConditions] as ExpressionSpecification);
+        map.setFilter("permit-blocks-line", filterExpr);
+        map.setFilter("permit-blocks-label", filterExpr);
       } else {
         map.setFilter("permit-blocks-line", null);
+        map.setFilter("permit-blocks-label", null);
       }
     }
 
@@ -624,6 +701,11 @@ export function ParkingPage() {
       "visibility",
       showMeters ? "visible" : "none",
     );
+    map.setLayoutProperty(
+      "drawn-meters-label",
+      "visibility",
+      showMeters ? "visible" : "none",
+    );
     map.setPaintProperty("drawn-meters-line", "line-color", [
       "case",
       ["==", ["get", "active"], 1],
@@ -632,8 +714,10 @@ export function ParkingPage() {
     ]);
     if (onlyFreeNow) {
       map.setFilter("drawn-meters-line", ["==", ["get", "active"], 0]);
+      map.setFilter("drawn-meters-label", ["==", ["get", "active"], 0]);
     } else {
       map.setFilter("drawn-meters-line", null);
+      map.setFilter("drawn-meters-label", null);
     }
 
     // Winter overnight ban & 2-inch snow routes
@@ -642,13 +726,23 @@ export function ParkingPage() {
       "visibility",
       showWinterBan ? "visible" : "none",
     );
+    map.setLayoutProperty(
+      "winter-ban-label",
+      "visibility",
+      showWinterBan ? "visible" : "none",
+    );
     map.setPaintProperty(
       "winter-ban-line",
       "line-opacity",
-      winterBanActiveNow ? 0.95 : 0.35,
+      winterBanActiveNow ? 0.95 : 0.45,
     );
     map.setLayoutProperty(
       "snow-routes-line",
+      "visibility",
+      showSnowRoutes ? "visible" : "none",
+    );
+    map.setLayoutProperty(
+      "snow-routes-label",
       "visibility",
       showSnowRoutes ? "visible" : "none",
     );
@@ -1067,10 +1161,34 @@ export function ParkingPage() {
         </div>
       ) : null}
 
-      {/* Bottom Time Control Dock (hidden while inspecting a block on small screens) */}
+      {/* Bottom Always-Visible Legend + Time Control Dock */}
       {!selectedBlock ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 p-3 sm:p-4">
-          <div className="pointer-events-auto mx-auto max-w-xl space-y-2.5 border border-border-strong bg-bg p-3.5">
+          <div className="pointer-events-auto mx-auto max-w-xl space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border border-border-strong bg-bg px-3 py-2 text-[11px] text-text">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-[#22c55e]" />
+                Free
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-[#eab308]" />
+                Permit active
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-[#3b82f6]" />
+                Meter
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-[#a1a1aa]" />
+                Zone (check sign)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 bg-[#ef4444]" />
+                Ban / Snow
+              </span>
+            </div>
+
+            <div className="space-y-2.5 border border-border-strong bg-bg p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-accent" aria-hidden="true" />
@@ -1115,6 +1233,7 @@ export function ParkingPage() {
               onChange={(e) => setTimeMinutes(Number(e.target.value))}
               className="w-full accent-accent"
             />
+            </div>
           </div>
         </div>
       ) : null}
