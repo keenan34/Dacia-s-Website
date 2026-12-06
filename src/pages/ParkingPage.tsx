@@ -8,8 +8,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import * as maplibregl from "maplibre-gl";
-import type { ExpressionSpecification } from "maplibre-gl";
+import {
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  type ExpressionSpecification,
+  type GeoJSONSource,
+  type MapMouseEvent,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   useCallback,
@@ -75,12 +81,13 @@ function buildDateForDayAndMinutes(dayIndex: number, minutes: number): Date {
 
 export function ParkingPage() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const searchMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const searchMarkerRef = useRef<Marker | null>(null);
+  const userMarkerRef = useRef<Marker | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
   const [freeLoaded, setFreeLoaded] = useState(false);
 
   const [dayIndex, setDayIndex] = useState(() => new Date().getDay());
@@ -144,40 +151,56 @@ export function ParkingPage() {
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            attribution:
-              "&copy; OpenStreetMap contributors · Data: Chicago Data Portal",
-          },
-        },
-        layers: [
-          {
-            id: "basemap",
-            type: "raster",
-            source: "osm",
-            paint: {
-              "raster-saturation": -0.75,
-              "raster-brightness-max": 0.55,
-              "raster-contrast": 0.15,
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({
+        container: mapContainerRef.current,
+        style: {
+          version: 8,
+          sources: {
+            osm: {
+              type: "raster",
+              tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+              tileSize: 256,
+              attribution:
+                "&copy; OpenStreetMap contributors · Data: Chicago Data Portal",
             },
           },
-        ],
-      },
-      center: CHICAGO_CENTER,
-      zoom: 13,
-      minZoom: 10,
-      maxZoom: 19,
+          layers: [
+            {
+              id: "basemap",
+              type: "raster",
+              source: "osm",
+              paint: {
+                "raster-saturation": -0.45,
+                "raster-brightness-max": 0.85,
+                "raster-contrast": 0.1,
+              },
+            },
+          ],
+        },
+        center: CHICAGO_CENTER,
+        zoom: 13,
+        minZoom: 10,
+        maxZoom: 19,
+      });
+    } catch (err) {
+      setMapError(
+        err instanceof Error ? err.message : "WebGL map failed to initialize.",
+      );
+      return;
+    }
+
+    map.on("error", (ev) => {
+      const msg =
+        (ev as { error?: { message?: string } })?.error?.message ?? "";
+      if (msg && !msg.includes("AbortError")) {
+        console.warn("MapLibre error:", msg);
+      }
     });
 
     map.addControl(
-      new maplibregl.NavigationControl({ showCompass: false }),
+      new NavigationControl({ showCompass: false }),
       "bottom-right",
     );
 
@@ -335,7 +358,7 @@ export function ParkingPage() {
         .then((geojson) => {
           if (!geojson || !mapRef.current) return;
           const src = mapRef.current.getSource("free-blocks") as
-            | maplibregl.GeoJSONSource
+            | GeoJSONSource
             | undefined;
           if (src) {
             src.setData(geojson);
@@ -360,7 +383,7 @@ export function ParkingPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    function handleClick(e: maplibregl.MapMouseEvent) {
+    function handleClick(e: MapMouseEvent) {
       if (drawMeterMode) {
         const pt: [number, number] = [
           Number(e.lngLat.lng.toFixed(5)),
@@ -427,9 +450,7 @@ export function ParkingPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const src = map.getSource("drawn-meters") as
-      | maplibregl.GeoJSONSource
-      | undefined;
+    const src = map.getSource("drawn-meters") as GeoJSONSource | undefined;
     if (!src) return;
 
     const features = stored.drawnMeteredBlocks.map((b) => {
@@ -642,7 +663,7 @@ export function ParkingPage() {
 
       mapRef.current.flyTo({ center: [lng, lat], zoom: 16.5, duration: 700 });
       searchMarkerRef.current?.remove();
-      searchMarkerRef.current = new maplibregl.Marker({ color: "#d92323" })
+      searchMarkerRef.current = new Marker({ color: "#d92323" })
         .setLngLat([lng, lat])
         .addTo(mapRef.current);
     } catch {
@@ -668,7 +689,7 @@ export function ParkingPage() {
           duration: 700,
         });
         userMarkerRef.current?.remove();
-        userMarkerRef.current = new maplibregl.Marker({ color: "#3b82f6" })
+        userMarkerRef.current = new Marker({ color: "#3b82f6" })
           .setLngLat([lng, lat])
           .addTo(mapRef.current!);
       },
@@ -756,7 +777,18 @@ export function ParkingPage() {
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-bg text-text">
-      <div ref={mapContainerRef} className="h-full w-full" />
+      <div
+        ref={mapContainerRef}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+      />
+      {mapError ? (
+        <div
+          role="alert"
+          className="fixed inset-x-4 top-24 z-40 mx-auto max-w-md border border-danger bg-surface p-4 text-sm text-danger"
+        >
+          Map error: {mapError}
+        </div>
+      ) : null}
 
       {/* Top search & quick actions bar */}
       <div className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 sm:p-4">
