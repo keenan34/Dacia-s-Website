@@ -7,6 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { PageTransition } from "@/components/PageTransition";
+import { ADMIN_PROFILES_QUERY_KEY } from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
 import {
   changePasswordSchema,
@@ -14,8 +15,10 @@ import {
   type ChangePasswordValues,
   type ProfileValues,
 } from "@/features/auth/schemas";
+import { MEMBERS_QUERY_KEY } from "@/features/members/api";
 import { uploadUserAvatar, validateAvatarFile } from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
+import type { SocialLinks } from "@/lib/types";
 
 export function ProfilePage() {
   const { user, profile, refreshProfile } = useAuth();
@@ -43,6 +46,11 @@ export function ProfilePage() {
     defaultValues: {
       username: profile?.username ?? "",
       display_name: profile?.display_name ?? "",
+      bio: profile?.bio ?? "",
+      instagram: profile?.socials?.instagram ?? "",
+      discord: profile?.socials?.discord ?? "",
+      steam: profile?.socials?.steam ?? "",
+      spotify: profile?.socials?.spotify ?? "",
     },
   });
 
@@ -59,8 +67,15 @@ export function ProfilePage() {
     profileForm.reset({
       username: profile.username,
       display_name: profile.display_name ?? "",
+      bio: profile.bio ?? "",
+      instagram: profile.socials?.instagram ?? "",
+      discord: profile.socials?.discord ?? "",
+      steam: profile.socials?.steam ?? "",
+      spotify: profile.socials?.spotify ?? "",
     });
   }, [profile, profileForm]);
+
+  const bioValue = profileForm.watch("bio") ?? "";
 
   async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -79,7 +94,8 @@ export function ProfilePage() {
     try {
       await uploadUserAvatar(user.id, file);
       await refreshProfile();
-      void queryClient.invalidateQueries({ queryKey: ["admin", "profiles"] });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
       setAvatarMessage({ type: "ok", text: "Profile picture updated." });
     } catch (err) {
       setAvatarMessage({
@@ -98,11 +114,19 @@ export function ProfilePage() {
     if (!user || !supabase) return;
     setProfileMessage(null);
 
+    const socials: SocialLinks = {};
+    if (values.instagram) socials.instagram = values.instagram;
+    if (values.discord) socials.discord = values.discord;
+    if (values.steam) socials.steam = values.steam;
+    if (values.spotify) socials.spotify = values.spotify;
+
     const { error } = await supabase
       .from("profiles")
       .update({
         username: values.username,
         display_name: values.display_name || values.username,
+        bio: values.bio,
+        socials,
       })
       .eq("id", user.id);
 
@@ -117,7 +141,8 @@ export function ProfilePage() {
     }
 
     await refreshProfile();
-    void queryClient.invalidateQueries({ queryKey: ["admin", "profiles"] });
+    void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
     setProfileMessage({ type: "ok", text: "Profile saved." });
   }
 
@@ -147,7 +172,7 @@ export function ProfilePage() {
           Profile
         </h1>
         <p className="text-sm text-muted">
-          Manage your square profile picture, username, and password.
+          Manage your square profile picture, bio, social links, and password.
         </p>
       </section>
 
@@ -200,12 +225,22 @@ export function ProfilePage() {
       </section>
 
       <section className="space-y-6 border border-border bg-surface p-5 sm:p-7">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold text-text">Account details</h2>
-          {user?.email ? (
-            <p className="break-all font-mono text-xs text-muted">
-              {user.email}
-            </p>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-text">
+              Account details
+            </h2>
+            {user?.email ? (
+              <p className="break-all font-mono text-xs text-muted">
+                {user.email}
+              </p>
+            ) : null}
+          </div>
+
+          {profile?.custom_title ? (
+            <span className="font-mono text-xs text-accent">
+              Title: {profile.custom_title}
+            </span>
           ) : null}
         </div>
 
@@ -214,21 +249,84 @@ export function ProfilePage() {
           noValidate
           className="space-y-5"
         >
-          <Input
-            label="Username"
-            type="text"
-            autoComplete="username"
-            error={profileForm.formState.errors.username?.message}
-            {...profileForm.register("username")}
-          />
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Input
+              label="Username"
+              type="text"
+              autoComplete="username"
+              error={profileForm.formState.errors.username?.message}
+              {...profileForm.register("username")}
+            />
 
-          <Input
-            label="Display name"
-            type="text"
-            placeholder="Shown across the site"
-            error={profileForm.formState.errors.display_name?.message}
-            {...profileForm.register("display_name")}
-          />
+            <Input
+              label="Display name"
+              type="text"
+              placeholder="Shown across the site"
+              error={profileForm.formState.errors.display_name?.message}
+              {...profileForm.register("display_name")}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between">
+              <label
+                htmlFor="profile-bio"
+                className="block text-sm font-medium text-text"
+              >
+                Bio
+              </label>
+              <span className="font-mono text-xs tabular-nums text-muted">
+                {bioValue.length}/240
+              </span>
+            </div>
+            <textarea
+              id="profile-bio"
+              rows={3}
+              maxLength={240}
+              placeholder="Short bio, quote, or whatever you want on your profile..."
+              className="w-full rounded-base border border-border bg-bg px-3.5 py-2.5 text-base text-text placeholder:text-muted transition-colors duration-150 hover:border-border-strong focus:border-text focus:outline-none sm:text-sm"
+              {...profileForm.register("bio")}
+            />
+            {profileForm.formState.errors.bio?.message ? (
+              <p role="alert" className="text-xs text-danger">
+                {profileForm.formState.errors.bio.message}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-4 border-t border-border pt-5">
+            <h3 className="text-sm font-semibold text-text">Social links</h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label="Instagram"
+                type="text"
+                placeholder="@handle or URL"
+                error={profileForm.formState.errors.instagram?.message}
+                {...profileForm.register("instagram")}
+              />
+              <Input
+                label="Discord"
+                type="text"
+                placeholder="username"
+                error={profileForm.formState.errors.discord?.message}
+                {...profileForm.register("discord")}
+              />
+              <Input
+                label="Steam"
+                type="text"
+                placeholder="custom ID or profile URL"
+                error={profileForm.formState.errors.steam?.message}
+                {...profileForm.register("steam")}
+              />
+              <Input
+                label="Spotify"
+                type="text"
+                placeholder="profile URL or handle"
+                error={profileForm.formState.errors.spotify?.message}
+                {...profileForm.register("spotify")}
+              />
+            </div>
+          </div>
 
           {profileMessage ? (
             <p

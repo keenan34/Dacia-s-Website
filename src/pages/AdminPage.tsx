@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
@@ -11,6 +12,7 @@ import {
   updateMemberProfile,
 } from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
+import { MEMBERS_QUERY_KEY } from "@/features/members/api";
 import type { UserRole } from "@/lib/types";
 
 function formatDate(iso: string): string {
@@ -22,6 +24,7 @@ function formatDate(iso: string): string {
 export function AdminPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const [titleDrafts, setTitleDrafts] = useState<Record<string, string>>({});
 
   const {
     data: profiles = [],
@@ -36,6 +39,7 @@ export function AdminPage() {
     mutationFn: updateMemberProfile,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
     },
   });
 
@@ -46,6 +50,13 @@ export function AdminPage() {
     (member) => member.approved || member.role === "admin",
   );
 
+  function saveCustomTitle(memberId: string, currentTitle: string) {
+    const draft = titleDrafts[memberId];
+    if (draft === undefined) return;
+    if (draft.trim() === currentTitle.trim()) return;
+    profileMutation.mutate({ id: memberId, custom_title: draft });
+  }
+
   return (
     <PageTransition className="space-y-12 sm:space-y-14">
       <section className="space-y-2">
@@ -53,7 +64,8 @@ export function AdminPage() {
           Admin Desk
         </h1>
         <p className="text-sm leading-6 text-muted">
-          Approve incoming signups and manage roster permissions.
+          Approve incoming signups, assign custom titles, and manage roster
+          permissions.
         </p>
       </section>
 
@@ -204,6 +216,9 @@ export function AdminPage() {
                 <div className="space-y-3 md:hidden">
                   {approvedMembers.map((member) => {
                     const isSelf = member.id === user?.id;
+                    const titleVal =
+                      titleDrafts[member.id] ?? member.custom_title ?? "";
+
                     return (
                       <div
                         key={member.id}
@@ -231,6 +246,36 @@ export function AdminPage() {
                           <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
                             {formatDate(member.created_at)}
                           </span>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="block text-xs text-muted">
+                            Custom title
+                          </label>
+                          <input
+                            type="text"
+                            value={titleVal}
+                            maxLength={40}
+                            placeholder="e.g. Founder, DJ, Always Late"
+                            onChange={(e) =>
+                              setTitleDrafts((prev) => ({
+                                ...prev,
+                                [member.id]: e.target.value,
+                              }))
+                            }
+                            onBlur={() =>
+                              saveCustomTitle(
+                                member.id,
+                                member.custom_title ?? "",
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            className="min-h-[44px] w-full rounded-base border border-border bg-bg px-3 py-2 text-base text-text placeholder:text-muted focus:border-text focus:outline-none"
+                          />
                         </div>
 
                         <div className="flex items-center gap-3">
@@ -281,10 +326,10 @@ export function AdminPage() {
                     <thead className="bg-bg text-muted">
                       <tr>
                         <th className="border-b border-border px-5 py-3 font-medium">
-                          Username
+                          Member
                         </th>
                         <th className="border-b border-border px-5 py-3 font-medium">
-                          Display name
+                          Custom title
                         </th>
                         <th className="border-b border-border px-5 py-3 font-medium">
                           Role
@@ -301,6 +346,9 @@ export function AdminPage() {
                       <AnimatePresence initial={false}>
                         {approvedMembers.map((member) => {
                           const isSelf = member.id === user?.id;
+                          const titleVal =
+                            titleDrafts[member.id] ?? member.custom_title ?? "";
+
                           return (
                             <motion.tr
                               key={member.id}
@@ -322,11 +370,45 @@ export function AdminPage() {
                                     }
                                     size="md"
                                   />
-                                  <span>{member.username}</span>
+                                  <div>
+                                    <span className="block">
+                                      {member.username}
+                                    </span>
+                                    {member.display_name &&
+                                    member.display_name !== member.username ? (
+                                      <span className="block text-xs font-normal text-muted">
+                                        {member.display_name}
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 </Link>
                               </td>
-                              <td className="px-5 py-4 text-muted">
-                                {member.display_name || "—"}
+                              <td className="px-5 py-4">
+                                <input
+                                  type="text"
+                                  aria-label={`Custom title for ${member.username}`}
+                                  value={titleVal}
+                                  maxLength={40}
+                                  placeholder="Add title..."
+                                  onChange={(e) =>
+                                    setTitleDrafts((prev) => ({
+                                      ...prev,
+                                      [member.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() =>
+                                    saveCustomTitle(
+                                      member.id,
+                                      member.custom_title ?? "",
+                                    )
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  className="w-40 rounded-base border border-border bg-bg px-2.5 py-1.5 text-sm text-text placeholder:text-muted transition-colors duration-150 hover:border-border-strong focus:border-text focus:outline-none"
+                                />
                               </td>
                               <td className="px-5 py-4">
                                 <select

@@ -39,7 +39,9 @@ async function fetchProfile(userId: string): Promise<Profile | null> {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, display_name, avatar_url, role, approved, created_at")
+    .select(
+      "id, username, display_name, avatar_url, bio, custom_title, socials, role, approved, created_at",
+    )
     .eq("id", userId)
     .maybeSingle();
 

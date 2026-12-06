@@ -56,10 +56,15 @@ describe("signupSchema", () => {
 });
 
 describe("profileSchema", () => {
-  it("accepts valid username and display name", () => {
+  it("accepts valid username, display name, bio, and socials", () => {
     const result = profileSchema.safeParse({
       username: "keenan-2",
       display_name: "Keenan",
+      bio: "Building Dacia's Disciples",
+      instagram: "@keenan",
+      discord: "keenan#0001",
+      steam: "keenan",
+      spotify: "",
     });
     expect(result.success).toBe(true);
   });
@@ -68,6 +73,11 @@ describe("profileSchema", () => {
     const result = profileSchema.safeParse({
       username: "no spaces!",
       display_name: "Keenan",
+      bio: "",
+      instagram: "",
+      discord: "",
+      steam: "",
+      spotify: "",
     });
     expect(result.success).toBe(false);
   });

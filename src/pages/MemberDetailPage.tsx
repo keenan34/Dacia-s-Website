@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Expand, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, Copy, Expand, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -15,10 +15,27 @@ function formatJoined(iso: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+function buildSocialUrl(
+  platform: "instagram" | "steam" | "spotify",
+  raw: string,
+): string {
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleanHandle = trimmed.replace(/^@/, "");
+  if (platform === "instagram") {
+    return `https://instagram.com/${encodeURIComponent(cleanHandle)}`;
+  }
+  if (platform === "steam") {
+    return `https://steamcommunity.com/id/${encodeURIComponent(cleanHandle)}`;
+  }
+  return `https://open.spotify.com/search/${encodeURIComponent(cleanHandle)}`;
+}
+
 export function MemberDetailPage() {
   const { username = "" } = useParams();
   const { user } = useAuth();
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [copiedDiscord, setCopiedDiscord] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["members", "detail", username.toLowerCase()],
@@ -39,6 +56,21 @@ export function MemberDetailPage() {
   const displayName = member?.display_name || member?.username || "";
   const initial = displayName.trim().charAt(0).toUpperCase() || "?";
   const isSelf = Boolean(member && user && member.id === user.id);
+
+  const socials = member?.socials ?? {};
+  const hasSocials = Boolean(
+    socials.instagram || socials.discord || socials.steam || socials.spotify,
+  );
+
+  async function handleCopyDiscord(handle: string) {
+    try {
+      await navigator.clipboard.writeText(handle);
+      setCopiedDiscord(true);
+      window.setTimeout(() => setCopiedDiscord(false), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  }
 
   return (
     <PageTransition className="max-w-2xl space-y-10">
@@ -95,14 +127,21 @@ export function MemberDetailPage() {
             </div>
 
             <div className="min-w-0 flex-1 space-y-5">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <h1 className="break-words text-3xl font-semibold text-text">
                   {displayName}
                 </h1>
-                <p className="font-mono text-sm text-muted">
-                  @{member.username}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-sm">
+                  <span className="text-muted">@{member.username}</span>
+                  {member.custom_title ? (
+                    <span className="text-accent">{member.custom_title}</span>
+                  ) : null}
+                </div>
               </div>
+
+              {member.bio ? (
+                <p className="text-sm leading-6 text-text">{member.bio}</p>
+              ) : null}
 
               <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 text-sm">
                 <div className="space-y-1">
@@ -131,6 +170,102 @@ export function MemberDetailPage() {
               ) : null}
             </div>
           </section>
+
+          {hasSocials ? (
+            <section className="space-y-4 border border-border bg-surface p-5 sm:p-7">
+              <h2 className="text-base font-semibold text-text">Links</h2>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {socials.instagram ? (
+                  <a
+                    href={buildSocialUrl("instagram", socials.instagram)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group flex items-center justify-between border border-border bg-bg px-3.5 py-3 text-sm transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-xs text-muted">
+                        Instagram
+                      </span>
+                      <span className="block truncate font-mono text-xs text-text">
+                        {socials.instagram}
+                      </span>
+                    </div>
+                    <ArrowUpRight
+                      className="h-4 w-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-text"
+                      aria-hidden="true"
+                    />
+                  </a>
+                ) : null}
+
+                {socials.discord ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDiscord(socials.discord!)}
+                    className="group flex cursor-pointer items-center justify-between border border-border bg-bg px-3.5 py-3 text-left text-sm transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-xs text-muted">Discord</span>
+                      <span className="block truncate font-mono text-xs text-text">
+                        {copiedDiscord ? "Copied handle" : socials.discord}
+                      </span>
+                    </div>
+                    {copiedDiscord ? (
+                      <Check
+                        className="h-4 w-4 shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Copy
+                        className="h-4 w-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-text"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                ) : null}
+
+                {socials.steam ? (
+                  <a
+                    href={buildSocialUrl("steam", socials.steam)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group flex items-center justify-between border border-border bg-bg px-3.5 py-3 text-sm transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-xs text-muted">Steam</span>
+                      <span className="block truncate font-mono text-xs text-text">
+                        {socials.steam}
+                      </span>
+                    </div>
+                    <ArrowUpRight
+                      className="h-4 w-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-text"
+                      aria-hidden="true"
+                    />
+                  </a>
+                ) : null}
+
+                {socials.spotify ? (
+                  <a
+                    href={buildSocialUrl("spotify", socials.spotify)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group flex items-center justify-between border border-border bg-bg px-3.5 py-3 text-sm transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-xs text-muted">Spotify</span>
+                      <span className="block truncate font-mono text-xs text-text">
+                        {socials.spotify}
+                      </span>
+                    </div>
+                    <ArrowUpRight
+                      className="h-4 w-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-text"
+                      aria-hidden="true"
+                    />
+                  </a>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
 
           {data?.inSecretSanta ? (
             <section className="space-y-3 border border-border bg-surface p-5 sm:p-7">

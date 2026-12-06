@@ -7,6 +7,11 @@ const usernameRule = z
   .max(32, "Username must be 32 characters or fewer")
   .regex(/^[a-zA-Z0-9_-]+$/, "Use letters, numbers, underscores, or hyphens");
 
+const optionalSocial = z
+  .string()
+  .trim()
+  .max(120, "Must be 120 characters or fewer");
+
 export const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
@@ -34,6 +39,11 @@ export const profileSchema = z.object({
     .string()
     .trim()
     .max(48, "Display name must be 48 characters or fewer"),
+  bio: z.string().trim().max(240, "Bio must be 240 characters or fewer"),
+  instagram: optionalSocial,
+  discord: optionalSocial,
+  steam: optionalSocial,
+  spotify: optionalSocial,
 });
 
 export type ProfileValues = z.infer<typeof profileSchema>;

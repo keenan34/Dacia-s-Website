@@ -9,12 +9,15 @@ export interface MemberDetail {
   inSecretSanta: boolean;
 }
 
+const PROFILE_SELECT =
+  "id, username, display_name, avatar_url, bio, custom_title, socials, role, approved, created_at";
+
 export async function fetchApprovedMembers(): Promise<Profile[]> {
   if (!supabase) return [];
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, display_name, avatar_url, role, approved, created_at")
+    .select(PROFILE_SELECT)
     .or("approved.eq.true,role.eq.admin")
     .order("created_at", { ascending: true });
 
@@ -32,7 +35,7 @@ export async function fetchMemberByUsername(
 
   const { data: profileData, error: profileError } = await supabase
     .from("profiles")
-    .select("id, username, display_name, avatar_url, role, approved, created_at")
+    .select(PROFILE_SELECT)
     .ilike("username", username)
     .maybeSingle();
 

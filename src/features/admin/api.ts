@@ -8,7 +8,9 @@ export async function fetchAllProfiles(): Promise<Profile[]> {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, display_name, avatar_url, role, approved, created_at")
+    .select(
+      "id, username, display_name, avatar_url, bio, custom_title, socials, role, approved, created_at",
+    )
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -22,14 +24,19 @@ export async function updateMemberProfile(input: {
   id: string;
   role?: UserRole;
   approved?: boolean;
+  custom_title?: string;
 }) {
   if (!supabase) {
     throw new Error("Supabase is not configured");
   }
 
-  const patch: Partial<Pick<Profile, "role" | "approved">> = {};
+  const patch: Partial<Pick<Profile, "role" | "approved" | "custom_title">> =
+    {};
   if (input.role !== undefined) patch.role = input.role;
   if (input.approved !== undefined) patch.approved = input.approved;
+  if (input.custom_title !== undefined) {
+    patch.custom_title = input.custom_title.trim();
+  }
 
   const { error } = await supabase
     .from("profiles")
