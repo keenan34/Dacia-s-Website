@@ -33,6 +33,12 @@ import {
 import { BlockInspector } from "@/features/parking/BlockInspector";
 import { METER_RULES } from "@/features/parking/meterRules";
 import {
+  deleteSharedZoneHours,
+  fetchSharedZoneHours,
+  upsertManySharedZoneHours,
+  upsertSharedZoneHours,
+} from "@/features/parking/parkingSync";
+import {
   evaluateBlockStatus,
   isMeterActiveAt,
   isWinterOvernightBanActiveAt,
@@ -150,6 +156,43 @@ export function ParkingPage() {
       setStatusToast((prev) => (prev === msg ? null : prev));
     }, 2600);
   }, []);
+
+  // Load shared zone hours from Supabase on mount and push any unsynced local zones
+  useEffect(() => {
+    let cancelled = false;
+    async function syncZones() {
+      const remote = await fetchSharedZoneHours();
+      if (cancelled || !remote) return;
+
+      const localZones = loadParkingState().zoneHours;
+      const missingRemote = Object.values(localZones).filter(
+        (entry) => !remote[entry.zone],
+      );
+
+      if (missingRemote.length > 0) {
+        const ok = await upsertManySharedZoneHours(missingRemote);
+        if (!cancelled && ok) {
+          showToast(
+            `Synced ${missingRemote.length} saved ${missingRemote.length === 1 ? "zone" : "zones"} for everyone`,
+          );
+        }
+      }
+
+      if (cancelled) return;
+      setStored((prev) => ({
+        ...prev,
+        zoneHours: {
+          ...prev.zoneHours,
+          ...remote,
+        },
+      }));
+    }
+
+    void syncZones();
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
 
   // Initialize MapLibre GL map
   useEffect(() => {
@@ -945,8 +988,12 @@ export function ParkingPage() {
       try {
         const next = parseParkingImportJson(String(reader.result ?? ""));
         setStored(next);
+        const importedEntries = Object.values(next.zoneHours);
+        if (importedEntries.length > 0) {
+          void upsertManySharedZoneHours(importedEntries);
+        }
         showToast(
-          `Imported ${Object.keys(next.zoneHours).length} zones & ${next.meteredBlockIds.length + next.drawnMeteredBlocks.length} meters`,
+          `Imported ${importedEntries.length} zones & ${next.meteredBlockIds.length + next.drawnMeteredBlocks.length} meters`,
         );
       } catch {
         showToast("Invalid JSON backup file");
@@ -975,7 +1022,13 @@ export function ParkingPage() {
         [entry.zone]: entry,
       },
     }));
-    showToast(`Saved hours for Zone ${entry.zone}`);
+    void upsertSharedZoneHours(entry).then((ok) => {
+      showToast(
+        ok
+          ? `Saved Zone ${entry.zone} for everyone`
+          : `Saved Zone ${entry.zone} locally (cloud sync unavailable)`,
+      );
+    });
   }
 
   function handleDeleteZoneHours(zone: string) {
@@ -984,7 +1037,13 @@ export function ParkingPage() {
       delete next[zone];
       return { ...prev, zoneHours: next };
     });
-    showToast(`Cleared hours for Zone ${zone}`);
+    void deleteSharedZoneHours(zone).then((ok) => {
+      showToast(
+        ok
+          ? `Cleared Zone ${zone} for everyone`
+          : `Cleared Zone ${zone} locally`,
+      );
+    });
   }
 
   const selectedStatus = useMemo(() => {
