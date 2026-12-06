@@ -252,7 +252,7 @@ export function NbaPage() {
         l5Hits: prop.l5Hits,
         l5Total: prop.l5Total,
         streak: prop.streak,
-        bookLinks: prop.player.bookLinks?.[prop.stat],
+        bookLinks: prop.player.bookLinks?.[prop.stat]?.[prop.direction],
       };
       return [...prev, nextLeg];
     });

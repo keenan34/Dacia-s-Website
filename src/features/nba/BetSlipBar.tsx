@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import type { SlipLeg } from "./types";
+import type { BookDeepLink, SlipLeg } from "./types";
 
 interface BetSlipBarProps {
   legs: SlipLeg[];
@@ -19,6 +19,120 @@ interface BetSlipBarProps {
 
 const DK_NBA_URL = "https://sportsbook.draftkings.com/leagues/basketball/nba";
 const FD_NBA_URL = "https://sportsbook.fanduel.com/navigation/nba";
+
+function extractFanDuelPair(
+  link?: BookDeepLink,
+): { marketId: string; selectionId: string } | null {
+  if (!link) return null;
+  if (link.url) {
+    try {
+      const u = new URL(link.url);
+      const m =
+        u.searchParams.get("marketId") ??
+        u.searchParams.get("marketId[0]") ??
+        u.searchParams.get("marketId0");
+      const s =
+        u.searchParams.get("selectionId") ??
+        u.searchParams.get("selectionId[0]") ??
+        u.searchParams.get("selectionId0");
+      if (m && s) return { marketId: m, selectionId: s };
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (link.marketSid && link.sid) {
+    return { marketId: link.marketSid, selectionId: link.sid };
+  }
+  return null;
+}
+
+function extractDraftKingsOutcomes(link?: BookDeepLink): string[] {
+  if (!link) return [];
+  if (link.url) {
+    try {
+      const u = new URL(link.url);
+      const raw =
+        u.searchParams.get("outcomes") ?? u.searchParams.get("outcome");
+      if (raw) {
+        return raw
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (link.sid) return [link.sid];
+  return [];
+}
+
+function buildSportsbookSlipUrl(
+  book: "draftkings" | "fanduel",
+  legs: SlipLeg[],
+): { url: string; matchedCount: number } {
+  if (book === "fanduel") {
+    const pairs = legs
+      .map((l) => extractFanDuelPair(l.bookLinks?.fanduel))
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    if (pairs.length > 0) {
+      const params = pairs
+        .map(
+          (p, i) =>
+            `marketId[${i}]=${encodeURIComponent(p.marketId)}&selectionId[${i}]=${encodeURIComponent(p.selectionId)}`,
+        )
+        .join("&");
+      return {
+        url: `https://sportsbook.fanduel.com/addToBetslip?${params}`,
+        matchedCount: pairs.length,
+      };
+    }
+
+    // Fallback to direct single-leg URL if present
+    const singleUrl = legs.length === 1 ? legs[0].bookLinks?.fanduel?.url : undefined;
+    if (singleUrl) return { url: singleUrl, matchedCount: 1 };
+    return { url: FD_NBA_URL, matchedCount: 0 };
+  }
+
+  // DraftKings
+  const outcomes: string[] = [];
+  let firstDkUrl: string | undefined;
+  let matchedCount = 0;
+
+  for (const leg of legs) {
+    const dk = leg.bookLinks?.draftkings;
+    if (!dk) continue;
+    if (!firstDkUrl && dk.url) firstDkUrl = dk.url;
+    const ids = extractDraftKingsOutcomes(dk);
+    if (ids.length > 0) {
+      outcomes.push(...ids);
+      matchedCount += 1;
+    }
+  }
+
+  if (legs.length === 1 && firstDkUrl) {
+    return { url: firstDkUrl, matchedCount: 1 };
+  }
+
+  if (outcomes.length > 0) {
+    if (firstDkUrl) {
+      try {
+        const u = new URL(firstDkUrl);
+        u.searchParams.set("outcomes", outcomes.join(","));
+        return { url: u.toString(), matchedCount };
+      } catch {
+        // fall through
+      }
+    }
+    return {
+      url: `${DK_NBA_URL}?outcomes=${encodeURIComponent(outcomes.join(","))}`,
+      matchedCount,
+    };
+  }
+
+  return { url: DK_NBA_URL, matchedCount: 0 };
+}
 
 function formatSlipText(legs: SlipLeg[]): string {
   const header =
@@ -53,16 +167,13 @@ export function BetSlipBar({
   }
 
   function openSportsbook(book: "draftkings" | "fanduel") {
-    void copySlipToClipboard(
-      book === "draftkings"
-        ? "Slip copied — opening DraftKings"
-        : "Slip copied — opening FanDuel",
-    );
-
-    // If single leg has a direct sportsbook deep-link from PropLine, open it directly
-    const directLink =
-      legs.length === 1 ? legs[0].bookLinks?.[book] : undefined;
-    const url = directLink || (book === "draftkings" ? DK_NBA_URL : FD_NBA_URL);
+    const { url, matchedCount } = buildSportsbookSlipUrl(book, legs);
+    const bookName = book === "draftkings" ? "DraftKings" : "FanDuel";
+    const status =
+      matchedCount > 0
+        ? `Adding ${matchedCount}/${legs.length} leg${matchedCount === 1 ? "" : "s"} to ${bookName}`
+        : `Slip copied — opening ${bookName}`;
+    void copySlipToClipboard(status);
     window.open(url, "_blank", "noopener,noreferrer");
   }
 

@@ -59,6 +59,17 @@ export interface NbaGameSummary {
   away: NbaTeamInfo;
 }
 
+export interface BookDeepLink {
+  url?: string;
+  sid?: string;
+  marketSid?: string;
+}
+
+export type StatBookLinks = {
+  over?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
+  under?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
+};
+
 export interface NbaPlayerSlateData {
   id: string;
   name: string;
@@ -76,9 +87,7 @@ export interface NbaPlayerSlateData {
   avgMin: number;
   logs: PlayerGameLog[]; // newest first (up to 10 games)
   bookLines?: Partial<Record<NbaStatKey, number>>;
-  bookLinks?: Partial<
-    Record<NbaStatKey, { draftkings?: string; fanduel?: string }>
-  >;
+  bookLinks?: Partial<Record<NbaStatKey, StatBookLinks>>;
 }
 
 export interface SlipLeg {
@@ -97,7 +106,7 @@ export interface SlipLeg {
   l5Hits: number;
   l5Total: number;
   streak: number;
-  bookLinks?: { draftkings?: string; fanduel?: string };
+  bookLinks?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
 }
 
 export interface NbaSlateResponse {

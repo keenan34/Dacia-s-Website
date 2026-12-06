@@ -256,23 +256,38 @@ interface OddsEventPayload {
   bookmakers?: Array<{
     key?: string;
     link?: string;
+    sid?: string;
     markets?: Array<{
       key?: string;
       link?: string;
+      sid?: string;
       outcomes?: Array<{
         name?: string;
         description?: string;
         point?: number;
         line_type?: string;
         link?: string;
+        bet_link?: string;
+        sid?: string;
       }>;
     }>;
   }>;
 }
 
+interface BookDeepLink {
+  url?: string;
+  sid?: string;
+  marketSid?: string;
+}
+
+interface StatBookLinks {
+  over?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
+  under?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
+}
+
 interface PlayerOddsEntry {
   lines: Partial<Record<BookStatKey, number>>;
-  links: Partial<Record<BookStatKey, { draftkings?: string; fanduel?: string }>>;
+  links: Partial<Record<BookStatKey, StatBookLinks>>;
 }
 
 const MARKET_KEY_MAP: Record<string, BookStatKey> = {
@@ -318,29 +333,46 @@ function mergeEventOddsIntoMap(
       for (const out of market.outcomes ?? []) {
         // Ignore alternate/milestone ladder lines when line_type is provided
         if (out.line_type && out.line_type !== "main") continue;
-        if (
-          out.name === "Over" &&
-          out.description &&
-          typeof out.point === "number"
-        ) {
-          const norm = normalizeName(out.description);
-          const cur: PlayerOddsEntry = map.get(norm) ?? {
-            lines: {},
-            links: {},
-          };
-          if (cur.lines[stat] === undefined) {
-            cur.lines[stat] = out.point;
-          }
-          const deepLink = out.link || market.link || book.link;
-          if (deepLink && (bookKey === "draftkings" || bookKey === "fanduel")) {
+        if (!out.description || typeof out.point !== "number") continue;
+
+        const dir =
+          out.name === "Over"
+            ? "over"
+            : out.name === "Under"
+              ? "under"
+              : null;
+        if (!dir) continue;
+
+        const norm = normalizeName(out.description);
+        const cur: PlayerOddsEntry = map.get(norm) ?? {
+          lines: {},
+          links: {},
+        };
+
+        if (dir === "over" && cur.lines[stat] === undefined) {
+          cur.lines[stat] = out.point;
+        }
+
+        if (bookKey === "draftkings" || bookKey === "fanduel") {
+          const url = out.link || out.bet_link || market.link || book.link;
+          const sid = out.sid;
+          const marketSid = market.sid;
+          if (url || sid) {
             const statLinks = cur.links[stat] ?? {};
-            if (!statLinks[bookKey]) {
-              statLinks[bookKey] = deepLink;
+            const dirLinks = statLinks[dir] ?? {};
+            if (!dirLinks[bookKey]) {
+              dirLinks[bookKey] = {
+                ...(url ? { url } : {}),
+                ...(sid ? { sid } : {}),
+                ...(marketSid ? { marketSid } : {}),
+              };
+              statLinks[dir] = dirLinks;
               cur.links[stat] = statLinks;
             }
           }
-          map.set(norm, cur);
         }
+
+        map.set(norm, cur);
       }
     }
   }
@@ -378,7 +410,7 @@ async function fetchPropLineOdds(
 
   await mapWithConcurrency(targetEvents, 5, async (ev) => {
     const odds = await fetchJson<OddsEventPayload>(
-      `https://api.prop-line.com/v1/sports/basketball_nba/events/${encodeURIComponent(ev.id)}/odds?markets=${markets}`,
+      `https://api.prop-line.com/v1/sports/basketball_nba/events/${encodeURIComponent(ev.id)}/odds?markets=${markets}&includeLinks=true&includeSids=true`,
       7000,
       headers,
     );
@@ -403,7 +435,7 @@ async function fetchTheOddsApiLines(
 
   await mapWithConcurrency(events.slice(0, 12), 4, async (ev) => {
     const odds = await fetchJson<OddsEventPayload>(
-      `https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?apiKey=${encodeURIComponent(apiKey)}&regions=us&markets=${markets}&oddsFormat=american`,
+      `https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?apiKey=${encodeURIComponent(apiKey)}&regions=us&markets=${markets}&oddsFormat=american&includeLinks=true&includeSids=true`,
       6000,
     );
     mergeEventOddsIntoMap(odds, map);
