@@ -47,3 +47,15 @@ export async function updateMemberProfile(input: {
     throw error;
   }
 }
+
+export async function deleteMemberProfile(id: string) {
+  if (!supabase) {
+    throw new Error("Supabase is not configured");
+  }
+
+  const { error } = await supabase.from("profiles").delete().eq("id", id);
+
+  if (error) {
+    throw error;
+  }
+}

@@ -8,6 +8,7 @@ import { DelayedFallback } from "@/components/DelayedFallback";
 import { PageTransition } from "@/components/PageTransition";
 import {
   ADMIN_PROFILES_QUERY_KEY,
+  deleteMemberProfile,
   fetchAllProfiles,
   updateMemberProfile,
 } from "@/features/admin/api";
@@ -42,6 +43,16 @@ export function AdminPage() {
       void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
     },
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteMemberProfile,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
+    },
+  });
+
+  const isMutating = profileMutation.isPending || deleteMutation.isPending;
 
   const pendingMembers = profiles.filter(
     (member) => !member.approved && member.role !== "admin",
@@ -116,20 +127,31 @@ export function AdminPage() {
                           {formatDate(member.created_at)}
                         </span>
                       </div>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        disabled={profileMutation.isPending}
-                        onClick={() =>
-                          profileMutation.mutate({
-                            id: member.id,
-                            approved: true,
-                          })
-                        }
-                        className="w-full"
-                      >
-                        Approve
-                      </Button>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          disabled={isMutating}
+                          onClick={() =>
+                            profileMutation.mutate({
+                              id: member.id,
+                              approved: true,
+                            })
+                          }
+                          className="w-full"
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          disabled={isMutating}
+                          onClick={() => deleteMutation.mutate(member.id)}
+                          className="w-full"
+                        >
+                          Delete
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -174,20 +196,33 @@ export function AdminPage() {
                               {formatDate(member.created_at)}
                             </td>
                             <td className="px-5 py-4 text-right">
-                              <Button
-                                type="button"
-                                variant="primary"
-                                disabled={profileMutation.isPending}
-                                onClick={() =>
-                                  profileMutation.mutate({
-                                    id: member.id,
-                                    approved: true,
-                                  })
-                                }
-                                className="px-3.5 py-1.5 text-xs"
-                              >
-                                Approve
-                              </Button>
+                              <div className="inline-flex items-center gap-2">
+                                <Button
+                                  type="button"
+                                  variant="primary"
+                                  disabled={isMutating}
+                                  onClick={() =>
+                                    profileMutation.mutate({
+                                      id: member.id,
+                                      approved: true,
+                                    })
+                                  }
+                                  className="px-3.5 py-1.5 text-xs"
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="danger"
+                                  disabled={isMutating}
+                                  onClick={() =>
+                                    deleteMutation.mutate(member.id)
+                                  }
+                                  className="px-3.5 py-1.5 text-xs"
+                                >
+                                  Delete
+                                </Button>
+                              </div>
                             </td>
                           </motion.tr>
                         ))}
@@ -466,7 +501,7 @@ export function AdminPage() {
         </>
       )}
 
-      {profileMutation.isError ? (
+      {profileMutation.isError || deleteMutation.isError ? (
         <p role="alert" className="text-sm text-danger">
           Could not update member.
         </p>
