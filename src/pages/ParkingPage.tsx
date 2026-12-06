@@ -287,6 +287,53 @@ export function ParkingPage() {
         },
       });
 
+      // 2b. Metered street blocks (from Chicago Parking Meters dataset)
+      map.addSource("meter-blocks", {
+        type: "geojson",
+        promoteId: "id",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "meter-blocks-line",
+        type: "line",
+        source: "meter-blocks",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": COLOR_METER,
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            11,
+            2,
+            14,
+            4.5,
+            17,
+            7.5,
+          ],
+          "line-opacity": 0.95,
+        },
+      });
+      map.addLayer({
+        id: "meter-blocks-label",
+        type: "symbol",
+        source: "meter-blocks",
+        minzoom: 14.5,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": "METER",
+          "text-font": ["Noto Sans Bold"],
+          "text-size": 10,
+          "symbol-spacing": 160,
+          "text-allow-overlap": false,
+        },
+        paint: {
+          "text-color": "#93c5fd",
+          "text-halo-color": "#0b0b0c",
+          "text-halo-width": 2,
+        },
+      });
+
       // 3. User-drawn manual metered blocks
       map.addSource("drawn-meters", {
         type: "geojson",
@@ -423,7 +470,11 @@ export function ParkingPage() {
       });
 
       // Hover cursor
-      for (const layerId of ["permit-blocks-line", "free-blocks-line"]) {
+      for (const layerId of [
+        "permit-blocks-line",
+        "meter-blocks-line",
+        "free-blocks-line",
+      ]) {
         map.on("mouseenter", layerId, () => {
           map.getCanvas().style.cursor = "pointer";
         });
@@ -460,9 +511,10 @@ export function ParkingPage() {
         }
       };
 
-      // Load permit zones + winter/snow bans immediately
+      // Load permit zones + metered blocks + winter/snow bans immediately
       Promise.all([
         loadGeoJsonIntoSource("/data/permit-blocks.geojson", "permit-blocks"),
+        loadGeoJsonIntoSource("/data/meter-blocks.geojson", "meter-blocks"),
         loadGeoJsonIntoSource("/data/winter-ban.geojson", "winter-ban"),
         loadGeoJsonIntoSource("/data/snow-routes.geojson", "snow-routes"),
       ]).catch((err) => {
@@ -522,7 +574,7 @@ export function ParkingPage() {
       const activeMap = mapRef.current;
       if (!activeMap) return;
       const features = activeMap.queryRenderedFeatures(e.point, {
-        layers: ["permit-blocks-line", "free-blocks-line"],
+        layers: ["meter-blocks-line", "permit-blocks-line", "free-blocks-line"],
       });
       const hit = features[0];
       if (!hit || !hit.properties) {
@@ -540,6 +592,8 @@ export function ParkingPage() {
         zn: p.zn ? String(p.zn) : null,
         wd: p.wd ? String(p.wd) : null,
         bf: Number(p.bf ?? 0),
+        mt: Number(p.mt ?? 0),
+        mc: Number(p.mc ?? 0),
       };
 
       setSelectedBlock({
@@ -604,14 +658,57 @@ export function ParkingPage() {
       else if (state === "inactive") freeZones.push(zone);
     }
 
-    // Check if neighborhood meters are active at this time (for toggled block IDs)
+    // Check central vs neighborhood meter active state at this time
     const neighborhoodMeterActive = isMeterActiveAt(
       -87.7,
       41.92,
       activeDate,
       METER_RULES,
     ).active;
+    const centralMeterActive = isMeterActiveAt(
+      -87.629,
+      41.882,
+      activeDate,
+      METER_RULES,
+    ).active;
     const meteredIds = stored.meteredBlockIds;
+
+    // Dataset meter-blocks layer (distinguishes central/downtown vs neighborhood automatically!)
+    map.setLayoutProperty(
+      "meter-blocks-line",
+      "visibility",
+      showMeters ? "visible" : "none",
+    );
+    map.setLayoutProperty(
+      "meter-blocks-label",
+      "visibility",
+      showMeters ? "visible" : "none",
+    );
+    const meterColorExpr: ExpressionSpecification = [
+      "case",
+      ["==", ["get", "mc"], 1],
+      centralMeterActive ? COLOR_METER : COLOR_FREE,
+      neighborhoodMeterActive ? COLOR_METER : COLOR_FREE,
+    ];
+    map.setPaintProperty("meter-blocks-line", "line-color", meterColorExpr);
+    if (onlyFreeNow) {
+      if (centralMeterActive && neighborhoodMeterActive) {
+        map.setFilter("meter-blocks-line", ["==", ["get", "id"], "__none__"]);
+        map.setFilter("meter-blocks-label", ["==", ["get", "id"], "__none__"]);
+      } else if (centralMeterActive && !neighborhoodMeterActive) {
+        map.setFilter("meter-blocks-line", ["==", ["get", "mc"], 0]);
+        map.setFilter("meter-blocks-label", ["==", ["get", "mc"], 0]);
+      } else if (!centralMeterActive && neighborhoodMeterActive) {
+        map.setFilter("meter-blocks-line", ["==", ["get", "mc"], 1]);
+        map.setFilter("meter-blocks-label", ["==", ["get", "mc"], 1]);
+      } else {
+        map.setFilter("meter-blocks-line", null);
+        map.setFilter("meter-blocks-label", null);
+      }
+    } else {
+      map.setFilter("meter-blocks-line", null);
+      map.setFilter("meter-blocks-label", null);
+    }
 
     // Build MapLibre color expression for permit-blocks-line
     const permitColorCases: unknown[] = [];
@@ -892,13 +989,14 @@ export function ParkingPage() {
 
   const selectedStatus = useMemo(() => {
     if (!selectedBlock) return null;
+    const isDatasetMetered = selectedBlock.props.mt === 1;
     return evaluateBlockStatus({
       props: selectedBlock.props,
       lng: selectedBlock.lng,
       lat: selectedBlock.lat,
       date: activeDate,
       zoneHours: stored.zoneHours,
-      isMetered: meteredIdSet.has(selectedBlock.props.id),
+      isMetered: isDatasetMetered || meteredIdSet.has(selectedBlock.props.id),
       config: METER_RULES,
     });
   }, [activeDate, meteredIdSet, selectedBlock, stored.zoneHours]);
@@ -1248,7 +1346,10 @@ export function ParkingPage() {
               ? stored.zoneHours[selectedBlock.props.zn]
               : undefined
           }
-          isMetered={meteredIdSet.has(selectedBlock.props.id)}
+          isMetered={
+            selectedBlock.props.mt === 1 ||
+            meteredIdSet.has(selectedBlock.props.id)
+          }
           onToggleMetered={handleToggleMetered}
           onSaveZoneHours={handleSaveZoneHours}
           onDeleteZoneHours={handleDeleteZoneHours}

@@ -21,7 +21,8 @@ Secret route at **`/parking`** showing block-by-block Chicago street parking sta
 4. **Snow Route Parking Restrictions (`i6k4-giaj`):**
    - `144` routes restricted whenever 2+ inches of snow accumulate.
 5. **Parking Meters / Pay Boxes:**
-   - **Known gap:** Chicago Parking Meters, LLC / ParkChicago does not publish a public open dataset of meter/pay-box locations on `data.cityofchicago.org`. The app provides a manual **Metered Block** layer (tap any block → **Mark as metered**, or use **Draw metered block** in the Layers drawer), saved in `localStorage` and included in JSON Export/Import.
+   - **Community archive (`stevevance/Chicago-Parking-Meters`):** `4,638` active Chicago pay boxes (`4,404` / `94.95%` matched to **`3,968`** metered block-sides in `public/data/meter-blocks.geojson`), automatically split into **Downtown** (paid Sundays) vs. **Neighborhood** (free Sundays & after 10pm) using `src/features/parking/meterRules.ts`.
+   - Because this snapshot is from 2019 (ParkChicago does not publish a live open feed on `data.cityofchicago.org`), the app also keeps the manual **Mark as metered** toggle and **Draw metered block** tool saved in `localStorage` + JSON export/import.
 
 ## Refreshing the Data
 Run the Node preprocessing script anytime to re-download the latest Chicago Data Portal datasets and regenerate `public/data/*.geojson`:

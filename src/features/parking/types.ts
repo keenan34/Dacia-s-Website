@@ -39,6 +39,8 @@ export interface ParkingBlockProps {
   zn: string | null; // Permit zone number or null
   wd: string | null; // Ward
   bf: number; // 1 if buffer zone, 0 otherwise
+  mt?: number; // 1 if metered block from dataset
+  mc?: number; // 1 if inside central/downtown meter boundary
 }
 
 export type ParkingStatus =

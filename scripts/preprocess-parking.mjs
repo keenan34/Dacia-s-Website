@@ -12,6 +12,17 @@ const WINTER_BAN_URL =
 // 2-Inch Snow Route Parking Restrictions
 const SNOW_ROUTES_URL =
   "https://data.cityofchicago.org/api/geospatial/i6k4-giaj?method=export&format=GeoJSON";
+// Community-archived Chicago Parking Meters (pay boxes, 2019 snapshot with address + coords)
+const METERS_URL =
+  "https://raw.githubusercontent.com/stevevance/Chicago-Parking-Meters/master/chicago_parking_meters_2019-06-26.geojson";
+
+// Central/Downtown meter boundary (matches src/features/parking/meterRules.ts)
+const CENTRAL_BOUNDS = {
+  southLat: 41.8673,
+  northLat: 41.9103,
+  westLng: -87.6475,
+  eastLng: -87.58,
+};
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "public", "data");
@@ -319,17 +330,29 @@ async function main() {
   console.log(`    Parsed ${csvRows.length - 1} street center line rows.`);
 
   console.log(
-    "3/4 Downloading Winter Overnight Ban (mcad-r2g5) & 2-Inch Snow Routes (i6k4-giaj)...",
+    "3/5 Downloading Winter Overnight Ban (mcad-r2g5), 2-Inch Snow Routes (i6k4-giaj), & Parking Meters...",
   );
-  const [winterBan, snowRoutes] = await Promise.all([
-    fetchJson(WINTER_BAN_URL),
-    fetchJson(SNOW_ROUTES_URL),
+  async function fetchJsonWithLocalFallback(url, localPath) {
+    try {
+      return await fetchJson(url);
+    } catch (err) {
+      if (fs.existsSync(localPath)) {
+        console.log(`    Using cached ${path.basename(localPath)} after portal 503.`);
+        return JSON.parse(fs.readFileSync(localPath, "utf8"));
+      }
+      throw err;
+    }
+  }
+  const [winterBan, snowRoutes, metersGeo] = await Promise.all([
+    fetchJsonWithLocalFallback(WINTER_BAN_URL, path.join(OUT_DIR, "winter-ban.geojson")),
+    fetchJsonWithLocalFallback(SNOW_ROUTES_URL, path.join(OUT_DIR, "snow-routes.geojson")),
+    fetchJson(METERS_URL),
   ]);
   console.log(
-    `    Downloaded ${winterBan.features.length} winter ban routes and ${snowRoutes.features.length} snow routes.`,
+    `    Downloaded ${winterBan.features.length} winter ban routes, ${snowRoutes.features.length} snow routes, and ${metersGeo.features.length} meter pay boxes.`,
   );
 
-  console.log("4/4 Building offset block sides and joining permit zones...");
+  console.log("4/5 Building offset block sides and joining permit zones...");
   const sides = [];
   const byDirNameType = new Map();
   const byDirName = new Map();
@@ -404,6 +427,8 @@ async function main() {
         zone: null,
         ward: null,
         buffer: false,
+        metered: false,
+        meterCentral: false,
         coords,
       };
 
@@ -554,9 +579,71 @@ async function main() {
     }
   }
 
+  // 5/5 Join active parking meter pay boxes to street block sides
+  console.log("5/5 Joining Chicago parking meter pay boxes to street blocks...");
+  let activeMeters = 0;
+  let matchedMeters = 0;
+
+  function parseMeterAddress(addr) {
+    if (!addr) return null;
+    const m = String(addr)
+      .trim()
+      .toUpperCase()
+      .match(/^(\d+)\s+([NSEW])\s+(.+)$/);
+    if (!m) return null;
+    const num = Number.parseInt(m[1], 10);
+    const dir = normDir(m[2]);
+    const restParts = m[3].trim().split(/\s+/);
+    let type = "";
+    if (restParts.length > 1 && TYPE_MAP.has(restParts[restParts.length - 1].replace(/\./g, ""))) {
+      type = normType(restParts.pop());
+    }
+    const name = normName(restParts.join(" "));
+    return {
+      num,
+      dir,
+      name,
+      type,
+      parity: num % 2 === 1 ? "O" : "E",
+    };
+  }
+
+  for (const feat of metersGeo.features ?? []) {
+    const p = feat.properties ?? {};
+    const status = String(p.status ?? "").trim().toUpperCase();
+    if (status && status !== "ACTIVE") continue;
+    activeMeters += 1;
+
+    const parsed = parseMeterAddress(p.address);
+    const coords = feat.geometry?.coordinates;
+    const lng = Number(p.longitude ?? coords?.[0] ?? 0);
+    const lat = Number(p.latitude ?? coords?.[1] ?? 0);
+    const isCentral =
+      lat >= CENTRAL_BOUNDS.southLat &&
+      lat <= CENTRAL_BOUNDS.northLat &&
+      lng >= CENTRAL_BOUNDS.westLng &&
+      lng <= CENTRAL_BOUNDS.eastLng;
+
+    let hit = false;
+    if (parsed && parsed.name && parsed.num > 0) {
+      const candidates =
+        byDirNameType.get(`${parsed.dir}|${parsed.name}|${parsed.type}`) ??
+        byDirName.get(`${parsed.dir}|${parsed.name}`) ??
+        [];
+      for (const seg of candidates) {
+        if (seg.high < parsed.num || seg.low > parsed.num) continue;
+        if (parsed.parity === "O" && seg.parity === "E") continue;
+        if (parsed.parity === "E" && seg.parity === "O") continue;
+        seg.metered = true;
+        seg.meterCentral = isCentral;
+        hit = true;
+      }
+    }
+    if (hit) matchedMeters += 1;
+  }
+
   const toFeature = (s) => ({
     type: "Feature",
-    id: s.id,
     properties: {
       id: s.id,
       st: s.street,
@@ -566,6 +653,8 @@ async function main() {
       zn: s.zone,
       wd: s.ward,
       bf: s.buffer ? 1 : 0,
+      mt: s.metered ? 1 : 0,
+      mc: s.meterCentral ? 1 : 0,
     },
     geometry: {
       type: "LineString",
@@ -573,19 +662,29 @@ async function main() {
     },
   });
 
-  const permitFeatures = sides.filter((s) => Boolean(s.zone)).map(toFeature);
-  const freeFeatures = sides.filter((s) => !s.zone).map(toFeature);
+  const meterFeatures = sides.filter((s) => s.metered).map(toFeature);
+  const permitFeatures = sides
+    .filter((s) => !s.metered && Boolean(s.zone))
+    .map(toFeature);
+  const freeFeatures = sides
+    .filter((s) => !s.metered && !s.zone)
+    .map(toFeature);
 
   const legacyPath = path.join(OUT_DIR, "parking-blocks.geojson");
   if (fs.existsSync(legacyPath)) {
     fs.unlinkSync(legacyPath);
   }
 
+  const meterPath = path.join(OUT_DIR, "meter-blocks.geojson");
   const permitPath = path.join(OUT_DIR, "permit-blocks.geojson");
   const freePath = path.join(OUT_DIR, "free-blocks.geojson");
   const winterPath = path.join(OUT_DIR, "winter-ban.geojson");
   const snowPath = path.join(OUT_DIR, "snow-routes.geojson");
 
+  fs.writeFileSync(
+    meterPath,
+    JSON.stringify({ type: "FeatureCollection", features: meterFeatures }),
+  );
   fs.writeFileSync(
     permitPath,
     JSON.stringify({ type: "FeatureCollection", features: permitFeatures }),
@@ -622,6 +721,11 @@ async function main() {
     permits.length > 0
       ? ((matchedPermits / permits.length) * 100).toFixed(2)
       : "0.00";
+  const meterPct =
+    activeMeters > 0
+      ? ((matchedMeters / activeMeters) * 100).toFixed(2)
+      : "0.00";
+  const meterMb = (fs.statSync(meterPath).size / (1024 * 1024)).toFixed(2);
   const permitMb = (fs.statSync(permitPath).size / (1024 * 1024)).toFixed(2);
   const freeMb = (fs.statSync(freePath).size / (1024 * 1024)).toFixed(2);
 
@@ -630,12 +734,15 @@ async function main() {
   console.log(
     `Matched permit rows:    ${matchedPermits} (${pct}%) [strict: ${matchedStrict}, type-fallback: ${matchedFallbackType}, dir-fallback: ${matchedFallbackDir}]`,
   );
+  console.log(
+    `Matched meter payboxes: ${matchedMeters} / ${activeMeters} (${meterPct}%) -> ${meterFeatures.length} metered block-sides`,
+  );
   console.log(`Unmatched permit rows:  ${unmatchedRows.length}`);
   for (const [reason, count] of unmatchedReasons.entries()) {
     console.log(`  - ${reason}: ${count}`);
   }
   console.log(
-    `Split layers:           permit-blocks.geojson (${permitFeatures.length} features, ${permitMb} MB), free-blocks.geojson (${freeFeatures.length} features, ${freeMb} MB)`,
+    `Split layers:           meter-blocks.geojson (${meterFeatures.length} features, ${meterMb} MB), permit-blocks.geojson (${permitFeatures.length} features, ${permitMb} MB), free-blocks.geojson (${freeFeatures.length} features, ${freeMb} MB)`,
   );
   console.log(`Unmatched CSV written:  scripts/unmatched-permits.csv`);
 }
