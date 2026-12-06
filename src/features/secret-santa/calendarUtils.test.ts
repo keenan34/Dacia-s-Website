@@ -5,6 +5,7 @@ import {
   getMonthGrids,
   pickDominantSlot,
   rankBestDates,
+  summarizeOverlapSlots,
 } from "./calendarUtils";
 import type { SecretSantaAvailability } from "./types";
 
@@ -72,19 +73,37 @@ describe("rankBestDates", () => {
   });
 });
 
-describe("formatters & dominant slot", () => {
+describe("formatters & slot overlap summary", () => {
   it("formats dates and slots cleanly", () => {
     expect(formatDisplayDate("2026-12-19")).toBe("Sat, Dec 19");
     expect(formatSlot("all_day")).toBe("All day");
     expect(formatSlot("evening")).toBe("Evening");
   });
 
-  it("picks dominant slot accurately", () => {
-    expect(pickDominantSlot({ all_day: 1, afternoon: 0, evening: 3 })).toBe(
+  it("picks the true shared window instead of defaulting to all_day when someone is restricted", () => {
+    expect(pickDominantSlot({ all_day: 3, afternoon: 0, evening: 1 })).toBe(
       "evening",
     );
-    expect(pickDominantSlot({ all_day: 2, afternoon: 1, evening: 1 })).toBe(
+    expect(pickDominantSlot({ all_day: 2, afternoon: 1, evening: 0 })).toBe(
+      "afternoon",
+    );
+    expect(pickDominantSlot({ all_day: 3, afternoon: 0, evening: 0 })).toBe(
       "all_day",
     );
+  });
+
+  it("summarizes mixed afternoon/evening availability accurately", () => {
+    expect(
+      summarizeOverlapSlots({ all_day: 2, afternoon: 0, evening: 1 }),
+    ).toBe("Evening");
+    expect(
+      summarizeOverlapSlots({ all_day: 2, afternoon: 1, evening: 0 }),
+    ).toBe("Afternoon");
+    expect(
+      summarizeOverlapSlots({ all_day: 3, afternoon: 0, evening: 0 }),
+    ).toBe("All day");
+    expect(
+      summarizeOverlapSlots({ all_day: 1, afternoon: 1, evening: 2 }),
+    ).toBe("Afternoon (2) · Evening (3)");
   });
 });

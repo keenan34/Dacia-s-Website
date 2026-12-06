@@ -25,6 +25,7 @@ import {
   groupAvailabilityByDate,
   pickDominantSlot,
   rankBestDates,
+  summarizeOverlapSlots,
 } from "@/features/secret-santa/calendarUtils";
 import type {
   AvailabilitySlot,
@@ -420,57 +421,89 @@ export function SecretSantaPage() {
                 </div>
 
                 <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
-                  <button
-                    type="button"
-                    onClick={() => setMode("mark")}
-                    className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
-                      mode === "mark"
-                        ? "bg-text text-bg"
-                        : "text-muted hover:text-text"
-                    }`}
-                  >
-                    Mark dates
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMode("inspect")}
-                    className={`min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
-                      mode === "inspect"
-                        ? "bg-text text-bg"
-                        : "text-muted hover:text-text"
-                    }`}
-                  >
-                    Inspect
-                  </button>
+                  {(
+                    [
+                      { id: "mark", label: "Mark dates" },
+                      { id: "inspect", label: "Inspect" },
+                    ] as const
+                  ).map((tab) => {
+                    const active = mode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setMode(tab.id)}
+                        className={`relative min-h-[44px] cursor-pointer px-4 py-2 text-sm font-medium transition-colors duration-150 sm:min-h-0 ${
+                          active ? "text-bg" : "text-muted hover:text-text"
+                        }`}
+                      >
+                        {active ? (
+                          <motion.span
+                            layoutId="ss-mode-indicator"
+                            transition={{
+                              duration: 0.18,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="absolute inset-0 bg-text"
+                          />
+                        ) : null}
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {mode === "mark" ? (
-                <div className="flex flex-col justify-between gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-center">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="mr-1 text-xs text-muted">Time slot:</span>
-                    {SLOTS.map((slot) => (
-                      <button
-                        key={slot.value}
-                        type="button"
-                        onClick={() => setSelectedSlot(slot.value)}
-                        className={`min-h-[40px] cursor-pointer border px-3 py-1.5 text-xs font-medium transition-colors duration-150 sm:min-h-0 ${
-                          selectedSlot === slot.value
-                            ? "border-accent bg-accent text-accent-text"
-                            : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
-                        }`}
-                      >
-                        {slot.label}
-                      </button>
-                    ))}
-                  </div>
+              <AnimatePresence initial={false}>
+                {mode === "mark" ? (
+                  <motion.div
+                    key="slot-bar"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex flex-col justify-between gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="mr-1 text-xs text-muted">
+                        Time slot:
+                      </span>
+                      {SLOTS.map((slot) => {
+                        const active = selectedSlot === slot.value;
+                        return (
+                          <button
+                            key={slot.value}
+                            type="button"
+                            onClick={() => setSelectedSlot(slot.value)}
+                            className={`relative min-h-[40px] cursor-pointer border px-3 py-1.5 text-xs font-medium transition-colors duration-150 sm:min-h-0 ${
+                              active
+                                ? "border-accent text-accent-text"
+                                : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                            }`}
+                          >
+                            {active ? (
+                              <motion.span
+                                layoutId="ss-slot-indicator"
+                                transition={{
+                                  duration: 0.18,
+                                  ease: [0.22, 1, 0.36, 1],
+                                }}
+                                className="absolute inset-0 bg-accent"
+                              />
+                            ) : null}
+                            <span className="relative z-10">{slot.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                  <span className="font-mono text-xs tabular-nums text-muted">
-                    You selected {mySelectedCount}{" "}
-                    {mySelectedCount === 1 ? "day" : "days"}
-                  </span>
-                </div>
-              ) : null}
+                    <span className="font-mono text-xs tabular-nums text-muted">
+                      You selected {mySelectedCount}{" "}
+                      {mySelectedCount === 1 ? "day" : "days"}
+                    </span>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
 
               <div className="space-y-8">
                 {monthGrids.map((grid) => (
@@ -638,14 +671,15 @@ export function SecretSantaPage() {
                   {bestDates.map((item) => {
                     const isLocked = event.locked_date === item.date;
                     const dominant = pickDominantSlot(item.slotCounts);
+                    const overlapLabel = summarizeOverlapSlots(item.slotCounts);
 
                     return (
                       <div
                         key={item.date}
                         className="flex flex-col gap-4 border-b border-border p-4 last:border-b-0"
                       >
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-3">
+                        <div className="space-y-2.5">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="text-base font-semibold text-text">
                               {formatDisplayDate(item.date)}
                             </span>
@@ -653,7 +687,7 @@ export function SecretSantaPage() {
                               {item.count}/{participants.length || item.count} free
                             </span>
                             <span className="font-mono text-xs text-muted">
-                              {formatSlot(dominant)}
+                              {overlapLabel}
                             </span>
                           </div>
 
@@ -665,7 +699,7 @@ export function SecretSantaPage() {
                               return (
                                 <div
                                   key={entry.userId}
-                                  className="flex items-center gap-1.5 border border-border bg-bg px-2 py-1 text-xs text-text"
+                                  className="flex items-center gap-2 border border-border bg-bg px-2 py-1 text-xs text-text"
                                 >
                                   <Avatar
                                     src={p?.avatar_url}
@@ -673,6 +707,9 @@ export function SecretSantaPage() {
                                     size="sm"
                                   />
                                   <span>{name}</span>
+                                  <span className="font-mono text-[11px] text-muted">
+                                    {formatSlot(entry.slot)}
+                                  </span>
                                 </div>
                               );
                             })}

@@ -172,17 +172,35 @@ export function formatDisplayDate(iso: string): string {
 export function pickDominantSlot(
   slotCounts: Record<AvailabilitySlot, number>,
 ): AvailabilitySlot {
-  if (
-    slotCounts.evening > slotCounts.afternoon &&
-    slotCounts.evening >= slotCounts.all_day
-  ) {
-    return "evening";
+  const { afternoon, evening } = slotCounts;
+
+  if (afternoon === 0 && evening === 0) return "all_day";
+  if (afternoon === 0 && evening > 0) return "evening";
+  if (evening === 0 && afternoon > 0) return "afternoon";
+
+  return evening >= afternoon ? "evening" : "afternoon";
+}
+
+export function summarizeOverlapSlots(
+  slotCounts: Record<AvailabilitySlot, number>,
+): string {
+  const { all_day, afternoon, evening } = slotCounts;
+  const total = all_day + afternoon + evening;
+  if (total === 0) return "";
+
+  if (afternoon === 0 && evening === 0) {
+    return "All day";
   }
-  if (
-    slotCounts.afternoon > slotCounts.evening &&
-    slotCounts.afternoon >= slotCounts.all_day
-  ) {
-    return "afternoon";
+
+  if (afternoon === 0) {
+    return "Evening";
   }
-  return "all_day";
+
+  if (evening === 0) {
+    return "Afternoon";
+  }
+
+  const canAfternoon = all_day + afternoon;
+  const canEvening = all_day + evening;
+  return `Afternoon (${canAfternoon}) · Evening (${canEvening})`;
 }

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { Link, NavLink, useLocation, useOutlet } from "react-router";
 import {
   ADMIN_PROFILES_QUERY_KEY,
   fetchAllProfiles,
@@ -23,6 +23,7 @@ export function AppShell() {
   const { profile, isAdmin, signOut } = useAuth();
   const queryClient = useQueryClient();
   const location = useLocation();
+  const outlet = useOutlet();
   const [menuOpen, setMenuOpen] = useState(false);
   const displayName = profile?.display_name || profile?.username || "";
 
@@ -221,7 +222,11 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
-        <Outlet />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={location.pathname} className="w-full">
+            {outlet}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <footer className="border-t border-border">
