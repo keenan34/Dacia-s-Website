@@ -18,6 +18,10 @@ import {
   saveCustomLines,
   saveSlip,
 } from "@/features/nba/storage";
+import {
+  fetchDraftKingsBrowserMatches,
+  normalizePlayerName,
+} from "@/features/nba/sportsbookLinks";
 import { evaluateProp, rankHottestProps } from "@/features/nba/streakEngine";
 import {
   NBA_STATS,
@@ -111,8 +115,45 @@ export function NbaPage() {
     staleTime: 5 * 60_000,
   });
 
+  // Fetch DraftKings outcome IDs client-side (DK allows CORS * and blocks Vercel datacenter IPs)
+  const { data: dkBrowserMatches } = useQuery({
+    queryKey: ["nba", "dk-matches", selectedIsoDate],
+    queryFn: fetchDraftKingsBrowserMatches,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const games = data?.games ?? [];
-  const players = data?.players ?? [];
+  const rawPlayers = data?.players ?? [];
+
+  const players = useMemo(() => {
+    if (!dkBrowserMatches || dkBrowserMatches.size === 0) return rawPlayers;
+    return rawPlayers.map((p) => {
+      const dkStats = dkBrowserMatches.get(normalizePlayerName(p.name));
+      if (!dkStats) return p;
+
+      const mergedMatches = { ...(p.bookMatches ?? {}) };
+      for (const [statKey, dkStatMatch] of Object.entries(dkStats)) {
+        const st = statKey as NbaStatKey;
+        const cur = mergedMatches[st] ?? {};
+        mergedMatches[st] = {
+          over: {
+            ...(cur.over ?? {}),
+            ...(dkStatMatch?.over?.draftkings
+              ? { draftkings: dkStatMatch.over.draftkings }
+              : {}),
+          },
+          under: {
+            ...(cur.under ?? {}),
+            ...(dkStatMatch?.under?.draftkings
+              ? { draftkings: dkStatMatch.under.draftkings }
+              : {}),
+          },
+        };
+      }
+      return { ...p, bookMatches: mergedMatches };
+    });
+  }, [dkBrowserMatches, rawPlayers]);
 
   const playersById = useMemo(
     () => new Map(players.map((p) => [p.id, p])),
@@ -266,6 +307,22 @@ export function NbaPage() {
   function handleClearSlip() {
     setSlip([]);
   }
+
+  const enrichedSlip = useMemo(
+    () =>
+      slip.map((leg) => {
+        const livePlayer = playersById.get(leg.playerId);
+        if (!livePlayer) return leg;
+        return {
+          ...leg,
+          gameState: livePlayer.gameState ?? leg.gameState,
+          bookMatches:
+            livePlayer.bookMatches?.[leg.stat]?.[leg.direction] ??
+            leg.bookMatches,
+        };
+      }),
+    [playersById, slip],
+  );
 
   return (
     <div className="min-h-dvh bg-bg text-text">
@@ -717,7 +774,7 @@ export function NbaPage() {
       </main>
 
       <BetSlipBar
-        legs={slip}
+        legs={enrichedSlip}
         onRemoveLeg={handleRemoveSlipLeg}
         onClearSlip={handleClearSlip}
       />

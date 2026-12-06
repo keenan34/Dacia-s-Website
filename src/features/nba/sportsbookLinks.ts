@@ -357,3 +357,36 @@ export function parseDraftKingsMarkets(
 
   return result;
 }
+
+const DK_BROWSER_MARKETS_URL =
+  "https://sportsbook-nash.draftkings.com/sites/US-IL-SB/api/sportscontent/controldata/league/leagueSubcategory/v1/markets" +
+  "?isBatchable=false&templateVars=42648" +
+  "&eventsQuery=%24filter%3DleagueId%20eq%20%2742648%27" +
+  "&marketsQuery=%24filter%3DclientMetadata%2FsubCategoryId%20in%20%28%2712488%27%2C%2712492%27%2C%2712495%27%2C%2712497%27%2C%275001%27%29" +
+  "&include=Events&entity=events";
+
+/**
+ * Fetches DraftKings NBA player prop outcome IDs directly from the user's browser.
+ * DraftKings returns Access-Control-Allow-Origin: * and blocks datacenter IPs (Vercel),
+ * so fetching client-side from the user's residential/mobile IP matches 70+ players cleanly.
+ */
+export async function fetchDraftKingsBrowserMatches(): Promise<
+  Map<string, Partial<Record<NbaStatKey, StatBookMatches>>>
+> {
+  try {
+    const res = await fetch(DK_BROWSER_MARKETS_URL, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return new Map();
+    const payload = (await res.json()) as {
+      markets?: DraftKingsRawMarket[];
+      selections?: DraftKingsRawSelection[];
+    };
+    return parseDraftKingsMarkets(
+      payload.markets ?? [],
+      payload.selections ?? [],
+    );
+  } catch {
+    return new Map();
+  }
+}
