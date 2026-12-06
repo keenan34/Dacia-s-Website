@@ -1084,15 +1084,35 @@ export function ParkingPage() {
               <input
                 type="search"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (!val.trim()) {
+                    searchMarkerRef.current?.remove();
+                    searchMarkerRef.current = null;
+                  }
+                }}
                 placeholder="Search Chicago address..."
                 aria-label="Search Chicago address"
-                className="min-h-[38px] w-full bg-surface py-1.5 pr-3 pl-8 text-base text-text placeholder:text-muted focus:outline-none sm:text-sm"
+                className="min-h-[38px] w-full bg-surface py-1.5 pr-8 pl-8 text-base text-text placeholder:text-muted focus:outline-none sm:text-sm"
               />
               {searching ? (
                 <span className="pr-2 font-mono text-[11px] text-muted">
                   ...
                 </span>
+              ) : searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Clear search and remove pin"
+                  onClick={() => {
+                    setSearchQuery("");
+                    searchMarkerRef.current?.remove();
+                    searchMarkerRef.current = null;
+                  }}
+                  className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-2 text-muted hover:text-text"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               ) : null}
             </form>
 
