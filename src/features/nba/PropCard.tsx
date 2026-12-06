@@ -39,27 +39,20 @@ export function PropCard({
           onClick={() => onInspect(prop)}
           className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
         >
-          <div className="relative h-14 w-14 shrink-0 overflow-hidden border border-border-strong bg-bg">
+          <div className="h-14 w-[72px] shrink-0 overflow-hidden border border-border-strong bg-bg">
             {!imgFailed && player.headshot ? (
               <img
                 src={player.headshot}
                 alt={player.name}
                 loading="lazy"
                 onError={() => setImgFailed(true)}
-                className="h-full w-full object-cover object-top"
+                className="h-full w-full object-contain object-bottom"
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center font-mono text-sm font-semibold text-muted">
                 {initials}
               </div>
             )}
-            {player.teamLogo ? (
-              <img
-                src={player.teamLogo}
-                alt={player.teamAbbr}
-                className="absolute right-0.5 bottom-0.5 h-5 w-5 bg-bg p-0.5 object-contain"
-              />
-            ) : null}
           </div>
 
           <div className="min-w-0 space-y-1">
@@ -75,7 +68,16 @@ export function PropCard({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-              <span className="font-mono text-text">{player.teamAbbr}</span>
+              <span className="inline-flex items-center gap-1 font-mono text-text">
+                {player.teamLogo ? (
+                  <img
+                    src={player.teamLogo}
+                    alt={player.teamAbbr}
+                    className="h-4 w-4 object-contain"
+                  />
+                ) : null}
+                {player.teamAbbr}
+              </span>
               <span>{player.isHome ? "vs" : "@"}</span>
               <span className="inline-flex items-center gap-1 font-mono text-text">
                 {player.opponentLogo ? (

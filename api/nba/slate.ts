@@ -120,7 +120,17 @@ interface EspnGamelogResponse {
   }>;
 }
 
-function extractLast10Logs(gl: EspnGamelogResponse | null) {
+function parseYyyymmddToUtcMs(yyyymmdd: string): number {
+  const y = Number(yyyymmdd.slice(0, 4));
+  const m = Number(yyyymmdd.slice(4, 6));
+  const d = Number(yyyymmdd.slice(6, 8));
+  return Date.UTC(y, m - 1, d);
+}
+
+function extractLast10Logs(
+  gl: EspnGamelogResponse | null,
+  slateDateYyyymmdd: string,
+) {
   const rawCols = Array.isArray(gl?.labels) && gl.labels.length > 0
     ? gl.labels
     : gl?.names;
@@ -142,6 +152,11 @@ function extractLast10Logs(gl: EspnGamelogResponse | null) {
   );
 
   if (iPts === -1 || iReb === -1 || iAst === -1) return [];
+
+  const slateMs = parseYyyymmddToUtcMs(slateDateYyyymmdd);
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const maxLogAgeMs = 60 * DAY_MS; // exclude prior season / stale logs
+  const maxInactiveMs = 21 * DAY_MS; // player must have played within last 3 weeks
 
   const eventsMeta = gl.events ?? {};
   const rawLogs: Array<{
@@ -168,16 +183,26 @@ function extractLast10Logs(gl: EspnGamelogResponse | null) {
         const min = iMin >= 0 ? parseNum(stats[iMin]) : 0;
         if (min <= 0) continue; // skip DNPs
 
+        const meta = eventsMeta[ev.eventId];
+        const dateStr = meta?.gameDate ? meta.gameDate.slice(0, 10) : "";
+        if (!dateStr) continue;
+
+        const gameMs = Date.parse(`${dateStr}T00:00:00Z`);
+        if (!Number.isFinite(gameMs)) continue;
+        // Skip games older than 60 days or strictly after the requested slate date
+        if (slateMs - gameMs > maxLogAgeMs || gameMs - slateMs > DAY_MS) {
+          continue;
+        }
+
         const pts = parseNum(stats[iPts]);
         const reb = parseNum(stats[iReb]);
         const ast = parseNum(stats[iAst]);
         const tpm = i3pt >= 0 ? parseMadeFromSplit(stats[i3pt]) : 0;
-        const meta = eventsMeta[ev.eventId];
         const oppAbbr = meta?.opponent?.abbreviation ?? "OPP";
 
         rawLogs.push({
           gameId: ev.eventId,
-          date: meta?.gameDate ? meta.gameDate.slice(0, 10) : "",
+          date: dateStr,
           opponent: oppAbbr,
           opponentLogo: meta?.opponent?.logo || teamLogoUrl(oppAbbr),
           isHome: meta?.atVs === "vs",
@@ -195,7 +220,16 @@ function extractLast10Logs(gl: EspnGamelogResponse | null) {
 
   // Sort newest first and take up to 10 games
   rawLogs.sort((a, b) => b.date.localeCompare(a.date));
-  return rawLogs.slice(0, 10);
+  const recent = rawLogs.slice(0, 10);
+  if (recent.length === 0) return [];
+
+  // Require the player's most recent game to be within the last 21 days
+  const newestMs = Date.parse(`${recent[0].date}T00:00:00Z`);
+  if (!Number.isFinite(newestMs) || slateMs - newestMs > maxInactiveMs) {
+    return [];
+  }
+
+  return recent;
 }
 
 type BookStatKey = "PTS" | "REB" | "AST" | "3PM" | "PRA";
@@ -518,7 +552,7 @@ export async function buildNbaSlatePayload(
       `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
       7000,
     );
-    const logs = extractLast10Logs(gl);
+    const logs = extractLast10Logs(gl, date);
     if (logs.length < 3) return null;
 
     const avgMin =

@@ -40,11 +40,11 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
         {/* Header with headshot + team logos */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="h-16 w-16 shrink-0 overflow-hidden border border-border-strong bg-bg">
+            <div className="h-16 w-20 shrink-0 overflow-hidden border border-border-strong bg-bg">
               <img
                 src={player.headshot}
                 alt={player.name}
-                className="h-full w-full object-cover object-top"
+                className="h-full w-full object-contain object-bottom"
               />
             </div>
 
