@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Sparkles, Upload } from "lucide-react";
+import { Crop, Sparkles, Upload } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
@@ -14,10 +14,13 @@ import { PageTransition } from "@/components/PageTransition";
 import { useAuth } from "@/features/auth/AuthContext";
 import { signupSchema, type SignupValues } from "@/features/auth/schemas";
 import {
-  isAnimatedGif,
+  DEFAULT_AVATAR_CROP,
+  getAvatarImageStyle,
   setUserAvatarUrl,
   uploadUserAvatar,
   validateAvatarFile,
+  withAvatarCrop,
+  type AvatarCrop,
 } from "@/lib/avatar";
 
 export function SignupPage() {
@@ -27,8 +30,13 @@ export function SignupPage() {
 
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [giphyUrl, setGiphyUrl] = useState<string | null>(null);
+  const [avatarCrop, setAvatarCrop] = useState<AvatarCrop>(DEFAULT_AVATAR_CROP);
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
-  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropTarget, setCropTarget] = useState<
+    | { kind: "file"; file: File; initialCrop: AvatarCrop }
+    | { kind: "url"; url: string; initialCrop: AvatarCrop }
+    | null
+  >(null);
   const [giphyOpen, setGiphyOpen] = useState(false);
 
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -58,16 +66,6 @@ export function SignupPage() {
   const hasAvatar = Boolean(avatarFile || giphyUrl);
   const previewSrc = giphyUrl || filePreviewUrl;
 
-  function applyFinalFile(file: File) {
-    if (filePreviewUrl) {
-      URL.revokeObjectURL(filePreviewUrl);
-    }
-    setGiphyUrl(null);
-    setAvatarError(null);
-    setAvatarFile(file);
-    setFilePreviewUrl(URL.createObjectURL(file));
-  }
-
   function handleSelectAvatar(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -79,23 +77,53 @@ export function SignupPage() {
       return;
     }
 
-    if (isAnimatedGif(file)) {
-      applyFinalFile(file);
-      return;
-    }
-
-    setCropFile(file);
+    setCropTarget({
+      kind: "file",
+      file,
+      initialCrop: DEFAULT_AVATAR_CROP,
+    });
   }
 
   function handleSelectGiphy(url: string) {
     setGiphyOpen(false);
-    if (filePreviewUrl) {
-      URL.revokeObjectURL(filePreviewUrl);
-      setFilePreviewUrl(null);
-    }
-    setAvatarFile(null);
+    setCropTarget({
+      kind: "url",
+      url,
+      initialCrop: DEFAULT_AVATAR_CROP,
+    });
+  }
+
+  function handleConfirmCrop(crop: AvatarCrop) {
+    const target = cropTarget;
+    setCropTarget(null);
+    if (!target) return;
+
     setAvatarError(null);
-    setGiphyUrl(url);
+    setAvatarCrop(crop);
+
+    if (target.kind === "file") {
+      if (filePreviewUrl) {
+        URL.revokeObjectURL(filePreviewUrl);
+      }
+      setGiphyUrl(null);
+      setAvatarFile(target.file);
+      setFilePreviewUrl(URL.createObjectURL(target.file));
+    } else {
+      if (filePreviewUrl) {
+        URL.revokeObjectURL(filePreviewUrl);
+        setFilePreviewUrl(null);
+      }
+      setAvatarFile(null);
+      setGiphyUrl(target.url);
+    }
+  }
+
+  function handleReCrop() {
+    if (giphyUrl) {
+      setCropTarget({ kind: "url", url: giphyUrl, initialCrop: avatarCrop });
+    } else if (avatarFile) {
+      setCropTarget({ kind: "file", file: avatarFile, initialCrop: avatarCrop });
+    }
   }
 
   async function onSubmit(values: SignupValues) {
@@ -125,9 +153,12 @@ export function SignupPage() {
     if (result.userId) {
       try {
         if (giphyUrl) {
-          await setUserAvatarUrl(result.userId, giphyUrl);
+          await setUserAvatarUrl(
+            result.userId,
+            withAvatarCrop(giphyUrl, avatarCrop),
+          );
         } else if (avatarFile) {
-          await uploadUserAvatar(result.userId, avatarFile);
+          await uploadUserAvatar(result.userId, avatarFile, avatarCrop);
         }
         await refreshProfile();
       } catch (err) {
@@ -212,8 +243,16 @@ export function SignupPage() {
                 <div className="flex items-center gap-4">
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="Choose profile picture"
+                    onClick={() =>
+                      hasAvatar
+                        ? handleReCrop()
+                        : fileInputRef.current?.click()
+                    }
+                    aria-label={
+                      hasAvatar
+                        ? "Adjust profile picture crop"
+                        : "Choose profile picture"
+                    }
                     className={`flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden border bg-bg transition-colors duration-150 hover:border-border-strong ${
                       avatarError ? "border-danger" : "border-border-strong"
                     }`}
@@ -222,6 +261,7 @@ export function SignupPage() {
                       <img
                         src={previewSrc}
                         alt="Selected profile preview"
+                        style={getAvatarImageStyle(null, avatarCrop)}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -253,13 +293,21 @@ export function SignupPage() {
                         <span>GIPHY</span>
                       </Button>
                     </div>
-                    <p className="truncate text-xs text-muted">
-                      {giphyUrl
-                        ? "GIPHY GIF selected"
-                        : avatarFile
-                          ? avatarFile.name
-                          : "Square JPG, PNG, WebP, or GIF (max 10 MB)"}
-                    </p>
+
+                    {hasAvatar ? (
+                      <button
+                        type="button"
+                        onClick={handleReCrop}
+                        className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-accent transition-colors duration-150 hover:text-accent-hover"
+                      >
+                        <Crop className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Adjust crop</span>
+                      </button>
+                    ) : (
+                      <p className="truncate text-xs text-muted">
+                        Square JPG, PNG, WebP, or GIF (max 10 MB)
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -331,14 +379,13 @@ export function SignupPage() {
       </PageTransition>
 
       <AnimatePresence>
-        {cropFile ? (
+        {cropTarget ? (
           <AvatarCropModal
-            file={cropFile}
-            onCancel={() => setCropFile(null)}
-            onConfirm={(croppedFile) => {
-              setCropFile(null);
-              applyFinalFile(croppedFile);
-            }}
+            file={cropTarget.kind === "file" ? cropTarget.file : null}
+            imageUrl={cropTarget.kind === "url" ? cropTarget.url : null}
+            initialCrop={cropTarget.initialCrop}
+            onCancel={() => setCropTarget(null)}
+            onConfirm={handleConfirmCrop}
           />
         ) : null}
       </AnimatePresence>

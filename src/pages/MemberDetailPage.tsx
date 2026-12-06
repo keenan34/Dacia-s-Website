@@ -8,6 +8,7 @@ import { DelayedFallback } from "@/components/DelayedFallback";
 import { PageTransition } from "@/components/PageTransition";
 import { useAuth } from "@/features/auth/AuthContext";
 import { fetchMemberByUsername } from "@/features/members/api";
+import { getAvatarImageStyle } from "@/lib/avatar";
 
 function formatJoined(iso: string): string {
   const date = new Date(iso);
@@ -113,7 +114,8 @@ export function MemberDetailPage() {
                   <img
                     src={member.avatar_url}
                     alt={`${displayName} profile picture`}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    style={getAvatarImageStyle(member.avatar_url)}
+                    className="h-full w-full object-cover"
                   />
                   <span className="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center border border-border bg-bg text-text opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                     <Expand className="h-3.5 w-3.5" aria-hidden="true" />

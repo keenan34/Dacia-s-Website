@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Sparkles, Upload } from "lucide-react";
+import { Crop, Sparkles, Upload } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
@@ -20,10 +20,13 @@ import {
 } from "@/features/auth/schemas";
 import { MEMBERS_QUERY_KEY } from "@/features/members/api";
 import {
-  isAnimatedGif,
+  DEFAULT_AVATAR_CROP,
+  parseAvatarCrop,
   setUserAvatarUrl,
   uploadUserAvatar,
   validateAvatarFile,
+  withAvatarCrop,
+  type AvatarCrop,
 } from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
 import type { SocialLinks } from "@/lib/types";
@@ -34,7 +37,11 @@ export function ProfilePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
-  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [cropTarget, setCropTarget] = useState<
+    | { kind: "file"; file: File; initialCrop: AvatarCrop }
+    | { kind: "url"; url: string; initialCrop: AvatarCrop }
+    | null
+  >(null);
   const [giphyOpen, setGiphyOpen] = useState(false);
   const [avatarMessage, setAvatarMessage] = useState<{
     type: "ok" | "error";
@@ -87,23 +94,32 @@ export function ProfilePage() {
 
   const bioValue = profileForm.watch("bio") ?? "";
 
-  async function uploadFinalFile(file: File) {
-    if (!user || !supabase) return;
+  async function handleConfirmCrop(crop: AvatarCrop) {
+    const target = cropTarget;
+    setCropTarget(null);
+    if (!target || !user || !supabase) return;
+
     setAvatarBusy(true);
     setAvatarMessage(null);
     try {
-      await uploadUserAvatar(user.id, file);
+      if (target.kind === "file") {
+        await uploadUserAvatar(user.id, target.file, crop);
+      } else {
+        const nextUrl = withAvatarCrop(target.url, crop);
+        await setUserAvatarUrl(user.id, nextUrl);
+      }
+
       await refreshProfile();
       void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
-      setAvatarMessage({ type: "ok", text: "Profile picture updated." });
+      setAvatarMessage({ type: "ok", text: "Profile picture saved." });
     } catch (err) {
       setAvatarMessage({
         type: "error",
         text:
           err instanceof Error
             ? err.message
-            : "Could not upload profile picture.",
+            : "Could not save profile picture.",
       });
     } finally {
       setAvatarBusy(false);
@@ -123,37 +139,21 @@ export function ProfilePage() {
       return;
     }
 
-    if (isAnimatedGif(file)) {
-      void uploadFinalFile(file);
-      return;
-    }
-
-    setCropFile(file);
+    setCropTarget({
+      kind: "file",
+      file,
+      initialCrop: DEFAULT_AVATAR_CROP,
+    });
   }
 
-  async function handleSelectGiphy(gifUrl: string) {
+  function handleSelectGiphy(gifUrl: string) {
     setGiphyOpen(false);
-    if (!user || !supabase) return;
-
-    setAvatarBusy(true);
     setAvatarMessage(null);
-    try {
-      await setUserAvatarUrl(user.id, gifUrl);
-      await refreshProfile();
-      void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
-      setAvatarMessage({ type: "ok", text: "GIPHY profile picture saved." });
-    } catch (err) {
-      setAvatarMessage({
-        type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not save GIPHY profile picture.",
-      });
-    } finally {
-      setAvatarBusy(false);
-    }
+    setCropTarget({
+      kind: "url",
+      url: gifUrl,
+      initialCrop: DEFAULT_AVATAR_CROP,
+    });
   }
 
   async function onSaveProfile(values: ProfileValues) {
@@ -265,6 +265,25 @@ export function ProfilePage() {
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
                 <span>Pick from GIPHY</span>
               </Button>
+
+              {profile?.avatar_url ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={avatarBusy}
+                  onClick={() =>
+                    setCropTarget({
+                      kind: "url",
+                      url: profile.avatar_url!,
+                      initialCrop: parseAvatarCrop(profile.avatar_url),
+                    })
+                  }
+                  className="w-full sm:w-auto"
+                >
+                  <Crop className="h-4 w-4" aria-hidden="true" />
+                  <span>Adjust crop</span>
+                </Button>
+              ) : null}
             </div>
 
             {avatarMessage ? (
@@ -456,14 +475,13 @@ export function ProfilePage() {
       </section>
 
       <AnimatePresence>
-        {cropFile ? (
+        {cropTarget ? (
           <AvatarCropModal
-            file={cropFile}
-            onCancel={() => setCropFile(null)}
-            onConfirm={(croppedFile) => {
-              setCropFile(null);
-              void uploadFinalFile(croppedFile);
-            }}
+            file={cropTarget.kind === "file" ? cropTarget.file : null}
+            imageUrl={cropTarget.kind === "url" ? cropTarget.url : null}
+            initialCrop={cropTarget.initialCrop}
+            onCancel={() => setCropTarget(null)}
+            onConfirm={(crop) => void handleConfirmCrop(crop)}
           />
         ) : null}
       </AnimatePresence>
@@ -472,7 +490,7 @@ export function ProfilePage() {
         {giphyOpen ? (
           <GiphyPickerModal
             onCancel={() => setGiphyOpen(false)}
-            onSelect={(gifUrl) => void handleSelectGiphy(gifUrl)}
+            onSelect={handleSelectGiphy}
           />
         ) : null}
       </AnimatePresence>

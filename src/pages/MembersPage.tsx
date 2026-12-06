@@ -9,6 +9,7 @@ import {
   fetchApprovedMembers,
   MEMBERS_QUERY_KEY,
 } from "@/features/members/api";
+import { getAvatarImageStyle } from "@/lib/avatar";
 
 const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -173,7 +174,8 @@ export function MembersPage() {
                       <img
                         src={member.avatar_url}
                         alt={`${name} profile picture`}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        style={getAvatarImageStyle(member.avatar_url)}
+                        className="h-full w-full object-cover"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-3xl font-semibold text-muted">

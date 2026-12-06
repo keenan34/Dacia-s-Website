@@ -6,32 +6,37 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import {
+  DEFAULT_AVATAR_CROP,
+  getAvatarImageStyle,
+  type AvatarCrop,
+} from "@/lib/avatar";
 import { Button } from "./Button";
 
 interface AvatarCropModalProps {
-  file: File;
+  file?: File | null;
+  imageUrl?: string | null;
+  initialCrop?: AvatarCrop;
   onCancel: () => void;
-  onConfirm: (croppedFile: File) => void;
+  onConfirm: (crop: AvatarCrop) => void;
 }
 
 const CROP_VIEW_SIZE = 280;
-const EXPORT_SIZE = 512;
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
 
 export function AvatarCropModal({
   file,
+  imageUrl,
+  initialCrop = DEFAULT_AVATAR_CROP,
   onCancel,
   onConfirm,
 }: AvatarCropModalProps) {
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [naturalSize, setNaturalSize] = useState<{
-    w: number;
-    h: number;
-  } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [exporting, setExporting] = useState(false);
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [crop, setCrop] = useState<AvatarCrop>(initialCrop);
 
-  const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -40,8 +45,12 @@ export function AvatarCropModal({
   } | null>(null);
 
   useEffect(() => {
+    if (!file) {
+      setObjectUrl(null);
+      return;
+    }
     const url = URL.createObjectURL(file);
-    setImageUrl(url);
+    setObjectUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
@@ -53,36 +62,15 @@ export function AvatarCropModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onCancel]);
 
-  function getScaledDimensions(nextZoom: number) {
-    if (!naturalSize) return { w: CROP_VIEW_SIZE, h: CROP_VIEW_SIZE };
-    const baseScale = Math.max(
-      CROP_VIEW_SIZE / naturalSize.w,
-      CROP_VIEW_SIZE / naturalSize.h,
-    );
-    const scale = baseScale * nextZoom;
-    return {
-      w: naturalSize.w * scale,
-      h: naturalSize.h * scale,
-    };
-  }
-
-  function clampOffset(x: number, y: number, nextZoom: number) {
-    const { w, h } = getScaledDimensions(nextZoom);
-    const maxX = Math.max(0, (w - CROP_VIEW_SIZE) / 2);
-    const maxY = Math.max(0, (h - CROP_VIEW_SIZE) / 2);
-    return {
-      x: Math.min(maxX, Math.max(-maxX, x)),
-      y: Math.min(maxY, Math.max(-maxY, y)),
-    };
-  }
+  const previewSrc = objectUrl || imageUrl || "";
 
   function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      originX: offset.x,
-      originY: offset.y,
+      originX: crop.x,
+      originY: crop.y,
     };
   }
 
@@ -90,63 +78,18 @@ export function AvatarCropModal({
     if (!dragRef.current) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    setOffset(
-      clampOffset(
-        dragRef.current.originX + dx,
-        dragRef.current.originY + dy,
-        zoom,
-      ),
-    );
+    const sensitivity = 100 / CROP_VIEW_SIZE;
+
+    setCrop((prev) => ({
+      ...prev,
+      x: clamp(dragRef.current!.originX - dx * sensitivity, 0, 100),
+      y: clamp(dragRef.current!.originY - dy * sensitivity, 0, 100),
+    }));
   }
 
   function handlePointerUp() {
     dragRef.current = null;
   }
-
-  function handleZoomChange(nextZoom: number) {
-    setZoom(nextZoom);
-    setOffset((prev) => clampOffset(prev.x, prev.y, nextZoom));
-  }
-
-  async function handleConfirm() {
-    const img = imgRef.current;
-    if (!img || !naturalSize) return;
-
-    setExporting(true);
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = EXPORT_SIZE;
-      canvas.height = EXPORT_SIZE;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas unavailable");
-
-      const { w, h } = getScaledDimensions(zoom);
-      const ratio = EXPORT_SIZE / CROP_VIEW_SIZE;
-      const drawW = w * ratio;
-      const drawH = h * ratio;
-      const drawX = (EXPORT_SIZE - drawW) / 2 + offset.x * ratio;
-      const drawY = (EXPORT_SIZE - drawH) / 2 + offset.y * ratio;
-
-      ctx.fillStyle = "#0b0b0c";
-      ctx.fillRect(0, 0, EXPORT_SIZE, EXPORT_SIZE);
-      ctx.drawImage(img, drawX, drawY, drawW, drawH);
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.92),
-      );
-      if (!blob) throw new Error("Could not crop image");
-
-      const baseName = file.name.replace(/\.[^.]+$/, "") || "avatar";
-      const croppedFile = new File([blob], `${baseName}.jpg`, {
-        type: "image/jpeg",
-      });
-      onConfirm(croppedFile);
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  const scaled = getScaledDimensions(zoom);
 
   return (
     <motion.div
@@ -178,7 +121,7 @@ export function AvatarCropModal({
         </div>
 
         <p className="text-xs text-muted">
-          Drag to reposition and use the slider to zoom.
+          Drag to frame and zoom in. Works on photos and animated GIFs.
         </p>
 
         <div className="flex justify-center">
@@ -190,27 +133,13 @@ export function AvatarCropModal({
             style={{ width: CROP_VIEW_SIZE, height: CROP_VIEW_SIZE }}
             className="relative touch-none select-none overflow-hidden border border-text bg-bg cursor-grab active:cursor-grabbing"
           >
-            {imageUrl ? (
+            {previewSrc ? (
               <img
-                ref={imgRef}
-                src={imageUrl}
+                src={previewSrc}
                 alt="Crop preview"
                 draggable={false}
-                onLoad={(e) => {
-                  const target = e.currentTarget;
-                  setNaturalSize({
-                    w: target.naturalWidth,
-                    h: target.naturalHeight,
-                  });
-                  setZoom(1);
-                  setOffset({ x: 0, y: 0 });
-                }}
-                style={{
-                  width: scaled.w,
-                  height: scaled.h,
-                  transform: `translate(${(CROP_VIEW_SIZE - scaled.w) / 2 + offset.x}px, ${(CROP_VIEW_SIZE - scaled.h) / 2 + offset.y}px)`,
-                }}
-                className="pointer-events-none max-w-none"
+                style={getAvatarImageStyle(null, crop)}
+                className="pointer-events-none h-full w-full object-cover"
               />
             ) : null}
 
@@ -235,13 +164,12 @@ export function AvatarCropModal({
           <div className="flex items-center justify-between text-xs text-muted">
             <label htmlFor="crop-zoom">Zoom</label>
             <div className="flex items-center gap-3">
-              <span className="font-mono tabular-nums">{zoom.toFixed(2)}x</span>
+              <span className="font-mono tabular-nums">
+                {crop.zoom.toFixed(2)}x
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setZoom(1);
-                  setOffset({ x: 0, y: 0 });
-                }}
+                onClick={() => setCrop(DEFAULT_AVATAR_CROP)}
                 className="inline-flex cursor-pointer items-center gap-1 text-muted hover:text-text"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -255,8 +183,10 @@ export function AvatarCropModal({
             min={1}
             max={3}
             step={0.05}
-            value={zoom}
-            onChange={(e) => handleZoomChange(Number(e.target.value))}
+            value={crop.zoom}
+            onChange={(e) =>
+              setCrop((prev) => ({ ...prev, zoom: Number(e.target.value) }))
+            }
             className="w-full accent-accent"
           />
         </div>
@@ -265,9 +195,7 @@ export function AvatarCropModal({
           <Button
             type="button"
             variant="primary"
-            isLoading={exporting}
-            disabled={!naturalSize}
-            onClick={() => void handleConfirm()}
+            onClick={() => onConfirm(crop)}
             className="w-full sm:flex-1"
           >
             Apply crop

@@ -1,3 +1,5 @@
+import { getAvatarImageStyle } from "@/lib/avatar";
+
 interface AvatarProps {
   src?: string | null;
   name: string;
@@ -15,11 +17,16 @@ export function Avatar({ src, name, size = "md" }: AvatarProps) {
 
   if (src) {
     return (
-      <img
-        src={src}
-        alt={`${name} profile picture`}
-        className={`aspect-square shrink-0 rounded-base border border-border-strong bg-surface object-cover ${sizeClasses[size]}`}
-      />
+      <span
+        className={`inline-block aspect-square shrink-0 overflow-hidden rounded-base border border-border-strong bg-surface ${sizeClasses[size]}`}
+      >
+        <img
+          src={src}
+          alt={`${name} profile picture`}
+          style={getAvatarImageStyle(src)}
+          className="h-full w-full object-cover"
+        />
+      </span>
     );
   }
 
