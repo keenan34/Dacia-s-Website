@@ -151,14 +151,10 @@ export function ParkingPage() {
         sources: {
           osm: {
             type: "raster",
-            tiles: [
-              "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-              "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-              "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-            ],
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
             tileSize: 256,
             attribution:
-              "&copy; OpenStreetMap contributors &copy; CARTO · Data: Chicago Data Portal",
+              "&copy; OpenStreetMap contributors · Data: Chicago Data Portal",
           },
         },
         layers: [
@@ -166,6 +162,11 @@ export function ParkingPage() {
             id: "basemap",
             type: "raster",
             source: "osm",
+            paint: {
+              "raster-saturation": -0.75,
+              "raster-brightness-max": 0.55,
+              "raster-contrast": 0.15,
+            },
           },
         ],
       },
