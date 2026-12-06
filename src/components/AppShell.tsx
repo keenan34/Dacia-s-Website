@@ -9,6 +9,10 @@ import {
 } from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
 import {
+  fetchApprovedMembers,
+  MEMBERS_QUERY_KEY,
+} from "@/features/members/api";
+import {
   fetchSecretSantaBundle,
   SECRET_SANTA_QUERY_KEY,
 } from "@/features/secret-santa/api";
@@ -32,6 +36,10 @@ export function AppShell() {
       queryKey: SECRET_SANTA_QUERY_KEY,
       queryFn: fetchSecretSantaBundle,
     });
+    void queryClient.prefetchQuery({
+      queryKey: MEMBERS_QUERY_KEY,
+      queryFn: fetchApprovedMembers,
+    });
 
     if (isAdmin) {
       void queryClient.prefetchQuery({
@@ -43,12 +51,14 @@ export function AppShell() {
 
   const desktopNavItems = [
     { to: "/", label: "Index" },
+    { to: "/members", label: "Members" },
     { to: "/secret-santa", label: "Secret Santa" },
     ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
   ];
 
   const mobileNavItems = [
     { to: "/", label: "Index" },
+    { to: "/members", label: "Members" },
     { to: "/secret-santa", label: "Secret Santa" },
     { to: "/profile", label: "Profile" },
     ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : []),

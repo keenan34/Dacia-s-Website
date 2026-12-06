@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
+import { Link } from "react-router";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DelayedFallback } from "@/components/DelayedFallback";
@@ -209,7 +210,10 @@ export function AdminPage() {
                         className="space-y-4 border border-border bg-surface p-4"
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
+                          <Link
+                            to={`/members/${encodeURIComponent(member.username)}`}
+                            className="flex items-center gap-3 transition-opacity duration-150 hover:opacity-85"
+                          >
                             <Avatar
                               src={member.avatar_url}
                               name={member.display_name || member.username}
@@ -223,7 +227,7 @@ export function AdminPage() {
                                 {member.display_name || "—"}
                               </p>
                             </div>
-                          </div>
+                          </Link>
                           <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
                             {formatDate(member.created_at)}
                           </span>
@@ -307,7 +311,10 @@ export function AdminPage() {
                               className="border-b border-border transition-colors duration-150 last:border-b-0 hover:bg-surface-hover"
                             >
                               <td className="px-5 py-4 font-medium text-text">
-                                <div className="flex items-center gap-3">
+                                <Link
+                                  to={`/members/${encodeURIComponent(member.username)}`}
+                                  className="inline-flex items-center gap-3 transition-colors duration-150 hover:text-accent"
+                                >
                                   <Avatar
                                     src={member.avatar_url}
                                     name={
@@ -316,7 +323,7 @@ export function AdminPage() {
                                     size="md"
                                   />
                                   <span>{member.username}</span>
-                                </div>
+                                </Link>
                               </td>
                               <td className="px-5 py-4 text-muted">
                                 {member.display_name || "—"}

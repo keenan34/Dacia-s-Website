@@ -11,6 +11,8 @@ import {
 import { AdminPage } from "@/pages/AdminPage";
 import { HomePage } from "@/pages/HomePage";
 import { LoginPage } from "@/pages/LoginPage";
+import { MemberDetailPage } from "@/pages/MemberDetailPage";
+import { MembersPage } from "@/pages/MembersPage";
 import { PendingApprovalPage } from "@/pages/PendingApprovalPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { SecretSantaPage } from "@/pages/SecretSantaPage";
@@ -42,6 +44,11 @@ export function App() {
                 <Route element={<RequireApproved />}>
                   <Route element={<AppShell />}>
                     <Route path="/" element={<HomePage />} />
+                    <Route path="/members" element={<MembersPage />} />
+                    <Route
+                      path="/members/:username"
+                      element={<MemberDetailPage />}
+                    />
                     <Route path="/secret-santa" element={<SecretSantaPage />} />
                     <Route path="/profile" element={<ProfilePage />} />
                     <Route element={<RequireAdmin />}>

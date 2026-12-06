@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Check, Lock, Settings2, Unlock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { DelayedFallback } from "@/components/DelayedFallback";
@@ -630,9 +631,14 @@ export function SecretSantaPage() {
                         const p = profilesById[entry.userId];
                         const name = p?.display_name || p?.username || "member";
                         return (
-                          <div
+                          <Link
                             key={entry.userId}
-                            className="flex items-center justify-between border border-border bg-bg px-3.5 py-2.5"
+                            to={
+                              p?.username
+                                ? `/members/${encodeURIComponent(p.username)}`
+                                : "/members"
+                            }
+                            className="flex items-center justify-between border border-border bg-bg px-3.5 py-2.5 transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
                           >
                             <div className="flex items-center gap-2.5">
                               <Avatar
@@ -645,7 +651,7 @@ export function SecretSantaPage() {
                             <span className="font-mono text-xs text-muted">
                               {formatSlot(entry.slot)}
                             </span>
-                          </div>
+                          </Link>
                         );
                       })}
                     </div>
@@ -697,9 +703,14 @@ export function SecretSantaPage() {
                               const name =
                                 p?.display_name || p?.username || "member";
                               return (
-                                <div
+                                <Link
                                   key={entry.userId}
-                                  className="flex items-center gap-2 border border-border bg-bg px-2 py-1 text-xs text-text"
+                                  to={
+                                    p?.username
+                                      ? `/members/${encodeURIComponent(p.username)}`
+                                      : "/members"
+                                  }
+                                  className="flex items-center gap-2 border border-border bg-bg px-2 py-1 text-xs text-text transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
                                 >
                                   <Avatar
                                     src={p?.avatar_url}
@@ -710,7 +721,7 @@ export function SecretSantaPage() {
                                   <span className="font-mono text-[11px] text-muted">
                                     {formatSlot(entry.slot)}
                                   </span>
-                                </div>
+                                </Link>
                               );
                             })}
                           </div>
@@ -849,9 +860,10 @@ export function SecretSantaPage() {
                   {participants.map((p) => {
                     const name = p.profile.display_name || p.profile.username;
                     return (
-                      <div
+                      <Link
                         key={p.user_id}
-                        className="flex items-start gap-3 border border-border bg-bg p-3.5"
+                        to={`/members/${encodeURIComponent(p.profile.username)}`}
+                        className="group flex items-start gap-3 border border-border bg-bg p-3.5 transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
                       >
                         <Avatar
                           src={p.profile.avatar_url}
@@ -859,14 +871,14 @@ export function SecretSantaPage() {
                           size="md"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
-                          <p className="truncate text-sm font-medium text-text">
+                          <p className="truncate text-sm font-medium text-text transition-colors duration-150 group-hover:text-accent">
                             {name}
                           </p>
                           <p className="text-xs leading-5 text-muted">
                             {p.wishlist ? p.wishlist : "No wishlist added yet"}
                           </p>
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>

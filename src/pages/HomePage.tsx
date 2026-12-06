@@ -12,8 +12,8 @@ const directory = [
   },
   {
     name: "Members",
-    description: "Roster, profiles, and bios for the group.",
-    to: null,
+    description: "Browse profiles, square PFPs, and wishlists for the group.",
+    to: "/members",
   },
   {
     name: "Lore",
