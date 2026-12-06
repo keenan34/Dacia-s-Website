@@ -1,0 +1,135 @@
+row_id,zone,odd_even,address_range_low,address_range_high,street_direction,street_name,street_type,ward_low,ward_high,reason
+10574,1721,O,5601,5689,S,KNOX,AVE,,,address_range_or_parity_no_overlap
+7217,1676,E,1800,1898,S,DEARBORN,ST,0,0,address_range_or_parity_no_overlap
+7630,19,O,1201,1209,S,AUSTIN,BLVD,,,address_range_or_parity_no_overlap
+8335,1749,O,6767,6799,W,60TH,ST,23,23,address_range_or_parity_no_overlap
+9941,1945,E,0,0,N,STATE,ST,42,42,missing_name_or_range
+3410,74,O,1201,1299,N,SANDBURG,TER,2,2,address_range_or_parity_no_overlap
+10446,2000,E,6964,6998,S,SPRINGFIELD,AVE,13,13,address_range_or_parity_no_overlap
+6686,143,E,2000,2076,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+11261,383,E,700,798,W,CALIFORNIA,TER,44,44,direction_mismatch
+5089,5,O,1243,1299,W,WESTGATE,TER,28,28,street_name_not_found
+7854,143,O,2301,2375,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+7804,1673,E,156,198,W,9TH,ST,25,25,address_range_or_parity_no_overlap
+129,795,O,2701,2759,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+10181,1965,O,3601,3699,S,CANAL,ST,11,11,address_range_or_parity_no_overlap
+13841,1518,O,5479,5497,S,HAMLIN,AVE,23,23,address_range_or_parity_no_overlap
+10185,1965,E,3600,3698,S,CANAL,ST,11,11,address_range_or_parity_no_overlap
+1682,74,E,1300,1360,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+3478,1331,E,800,846,W,COLLEGE,PKWY,11,11,street_name_not_found
+2426,141,O,3001,3009,N,MILWAUKEE,AVE,30,30,address_range_or_parity_no_overlap
+8342,22,O,7071,7099,W,BALMORAL,AVE,41,41,address_range_or_parity_no_overlap
+7153,1189,E,1142,1198,N,SEDGWICK,ST,27,27,address_range_or_parity_no_overlap
+7422,1331,O,901,999,W,COLLEGE,PKWY,11,11,street_name_not_found
+9403,281,O,3001,3051,W,BERWYN,AVE,,,address_range_or_parity_no_overlap
+8163,142,E,230,244,W,CONCORD,LN,2,2,address_range_or_parity_no_overlap
+10301,1979,E,0,0,N,STATE,ST,42,42,missing_name_or_range
+7805,1673,O,155,199,W,9TH,ST,25,25,address_range_or_parity_no_overlap
+981,1621,E,3000,3058,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+4422,142,O,201,245,W,CONCORD,PL,2,2,address_range_or_parity_no_overlap
+7023,244,E,1040,1040,N,LAKE SHORE,DR,42,42,address_range_or_parity_no_overlap
+8199,143,O,2001,2075,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+3263,5,O,927,929,S,MAY,ST,25,25,address_range_or_parity_no_overlap
+1329,1375,O,2931,2959,W,23RD,ST,12,12,address_range_or_parity_no_overlap
+4655,67,O,8701,8709,W,EVELYN,LN,41,41,street_name_not_found
+1684,74,E,1400,1448,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+1347,1673,E,812,858,S,FINANCIAL,PL,25,25,address_range_or_parity_no_overlap
+3221,383,O,3451,3477,N,MARINE,DR,,,address_range_or_parity_no_overlap
+8301,22,E,7070,7098,W,BALMORAL,AVE,41,41,address_range_or_parity_no_overlap
+9402,281,E,3000,3050,W,BERWYN,AVE,,,address_range_or_parity_no_overlap
+7481,221,E,5600,5698,N,HARDING,AVE,,,address_range_or_parity_no_overlap
+5752,960,O,2501,2537,W,PATTERSON,AVE,47,47,address_range_or_parity_no_overlap
+10458,1997,O,3867,3899,W,72ND,ST,13,13,address_range_or_parity_no_overlap
+9681,1922,O,5475,5499,S,SPRINGFIELD,AVE,23,23,address_range_or_parity_no_overlap
+6453,1673,O,801,999,S,LA SALLE,ST,4,4,address_range_or_parity_no_overlap
+7752,1331,E,900,998,W,COLLEGE,PKWY,11,11,street_name_not_found
+7484,221,O,5701,5799,N,HARDING,AVE,,,address_range_or_parity_no_overlap
+12248,2192,O,6435,6453,S,OLD HARLEM,AVE,,,street_name_not_found
+7836,143,E,2100,2176,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+3035,5,E,1300,1320,W,WESTGATE,TER,28,28,street_name_not_found
+7485,221,E,5900,5998,N,HARDING,AVE,,,address_range_or_parity_no_overlap
+4018,142,E,1800,1898,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+8164,142,O,229,245,W,CONCORD,LN,2,2,address_range_or_parity_no_overlap
+8269,1702,O,6381,6391,W,58TH,ST,13,13,address_range_or_parity_no_overlap
+5974,244,E,1000,1000,N,LAKE SHORE,DR,42,42,address_range_or_parity_no_overlap
+12412,2225,O,2901,2921,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+7483,221,E,5700,5798,N,HARDING,AVE,,,address_range_or_parity_no_overlap
+3411,74,E,1300,1398,N,SANDBURG,TER,2,2,address_range_or_parity_no_overlap
+6373,74,O,1401,1499,N,SANDBURG,TER,2,2,address_range_or_parity_no_overlap
+3578,1331,E,816,912,W,VILLAGE,CT,11,11,street_name_not_found
+6462,154,E,1634,1698,W,BLOOMINGDALE,AVE,32,32,address_range_or_parity_no_overlap
+6937,142,O,1901,1959,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+14104,2438,E,11500,11500,W,115TH,ST,,,address_range_or_parity_no_overlap
+13461,1476,O,701,721,W,15TH,ST,11,11,address_range_or_parity_no_overlap
+7123,102,O,2467,2467,W,ARMITAGE,AVE,1,1,address_range_or_parity_no_overlap
+3034,5,E,1242,1298,W,WESTGATE,TER,28,28,street_name_not_found
+5012,1673,O,811,855,S,FINANCIAL,PL,25,25,address_range_or_parity_no_overlap
+3261,5,E,802,842,S,MAY,ST,25,25,address_range_or_parity_no_overlap
+3628,1331,E,900,998,W,15TH,PL,11,11,address_range_or_parity_no_overlap
+7022,153,E,1100,1100,N,LAKE SHORE,DR,2,2,address_range_or_parity_no_overlap
+1641,74,O,1201,1259,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+3262,5,E,900,922,S,MAY,ST,25,25,address_range_or_parity_no_overlap
+3624,960,E,2500,2538,W,PATTERSON,AVE,47,47,address_range_or_parity_no_overlap
+980,795,E,2700,2788,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+1685,74,O,1401,1447,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+1687,74,O,1501,1549,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+4237,429,O,2631,2699,W,69TH,ST,17,17,address_range_or_parity_no_overlap
+1375,142,E,200,246,W,CONCORD,PL,2,2,address_range_or_parity_no_overlap
+3956,74,E,1400,1498,N,SANDBURG,TER,2,2,address_range_or_parity_no_overlap
+9981,1944,E,0,0,N,STATE,PKWY,42,42,missing_name_or_range
+6896,74,O,1301,1399,N,SANDBURG,TER,2,2,address_range_or_parity_no_overlap
+5919,5,O,901,921,S,MAY,ST,25,25,address_range_or_parity_no_overlap
+5090,5,O,1301,1307,W,WESTGATE,TER,28,28,street_name_not_found
+5976,118,E,1120,1120,N,LAKE SHORE,DR,2,2,address_range_or_parity_no_overlap
+7218,1676,O,1801,1899,S,DEARBORN,ST,0,0,address_range_or_parity_no_overlap
+6781,1189,O,1127,1199,N,SEDGWICK,ST,,27,address_range_or_parity_no_overlap
+9841,147,E,0,0,N,STATE,ST,42,42,missing_name_or_range
+10391,1617,O,7701,7721,W,NORTH SHORE`,AVE,41,41,street_name_not_found
+10451,1997,E,3864,3898,W,72ND,ST,13,13,address_range_or_parity_no_overlap
+6298,5,E,1208,1240,W,ARTHINGTON,ST,28,28,address_range_or_parity_no_overlap
+4268,142,E,1900,1960,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+7020,118,E,1130,1130,N,LAKE SHORE,DR,2,2,address_range_or_parity_no_overlap
+6612,5,O,803,841,S,MAY,ST,25,25,address_range_or_parity_no_overlap
+9682,1922,E,5474,5498,S,SPRINGFIELD,AVE,23,23,address_range_or_parity_no_overlap
+1686,74,E,1500,1550,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+1683,74,O,1301,1359,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+3995,70,E,4228,4230,W,50TH,ST,14,14,address_range_or_parity_no_overlap
+1649,1673,E,800,998,S,LA SALLE,ST,4,4,address_range_or_parity_no_overlap
+10563,1721,O,5401,5499,S,KNOX,AVE,,,address_range_or_parity_no_overlap
+3492,1375,E,2930,2958,W,23RD,ST,12,12,address_range_or_parity_no_overlap
+11467,74,E,1300,1352,N,SUTTON,PL,2,2,street_name_not_found
+1640,74,E,1200,1260,N,LAKE SHORE,DR,43,43,address_range_or_parity_no_overlap
+7751,1331,O,801,845,W,COLLEGE,PKWY,11,11,street_name_not_found
+4235,429,E,2600,2698,W,69TH,ST,17,17,address_range_or_parity_no_overlap
+7777,142,E,1608,1630,N,ST MICHAELS,CT,43,43,address_range_or_parity_no_overlap
+6936,142,O,1801,1899,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+8179,1676,E,1812,1812,S,FEDERAL,ST,0,0,address_range_or_parity_no_overlap
+7776,143,O,2201,2275,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+6299,5,O,1209,1239,W,ARTHINGTON,ST,28,28,address_range_or_parity_no_overlap
+9102,1879,E,0,0,N,STATE,ST,42,42,missing_name_or_range
+13141,1591,E,3700,3798,S,DEARBORN,ST,3,3,address_range_or_parity_no_overlap
+131,1621,O,3001,3059,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+7824,143,E,2658,2658,N,GENEVA,TER,43,43,address_range_or_parity_no_overlap
+2770,395,E,1700,1760,S,TROY,ST,24,24,address_range_or_parity_no_overlap
+1768,143,E,2200,2276,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+11468,74,O,1301,1353,N,SUTTON,PL,2,2,street_name_not_found
+4345,1126,E,400,472,E,RIVER,DR,42,42,address_range_or_parity_no_overlap
+1769,143,E,2300,2374,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+9101,1859,E,0,0,N,STATE,ST,42,42,missing_name_or_range
+14103,2438,E,11438,11438,W,115TH,ST,,,address_range_or_parity_no_overlap
+13582,281,O,3101,3199,W,THORNDALE,AVE,,,address_range_or_parity_no_overlap
+7461,382,E,4016,4046,S,KOMENSKY,AVE,,,address_range_or_parity_no_overlap
+7976,1726,O,4569,4599,W,58TH,ST,13,13,address_range_or_parity_no_overlap
+5559,395,O,1701,1759,S,TROY,ST,24,24,address_range_or_parity_no_overlap
+12605,2230,O,2901,2915,W,43RD,ST,15,15,address_range_or_parity_no_overlap
+13581,281,E,3100,3198,W,THORNDALE,AVE,,,address_range_or_parity_no_overlap
+3579,1331,O,801,999,W,VILLAGE,CT,,,street_name_not_found
+3629,1331,O,901,999,W,15TH,PL,11,11,address_range_or_parity_no_overlap
+10445,1996,O,4867,4899,W,64TH,ST,13,13,address_range_or_parity_no_overlap
+5978,74,E,1150,1150,N,LAKE SHORE,DR,2,2,address_range_or_parity_no_overlap
+7837,143,O,2101,2175,N,LINCOLN PARK WEST,,43,43,street_name_not_found
+1301,67,E,8700,8710,W,EVELYN,LN,41,41,street_name_not_found
+9743,154,O,1935,1943,W,BLOOMINGDALE,AVE,32,32,address_range_or_parity_no_overlap
+11070,1778,E,5398,5398,S,LARAMIE,AVE,23,23,address_range_or_parity_no_overlap
+476,36,O,4229,4229,W,50TH,ST,14,14,address_range_or_parity_no_overlap
+11262,383,O,701,799,W,CALIFORNIA,TER,44,44,direction_mismatch

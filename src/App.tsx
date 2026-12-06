@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { MotionConfig } from "motion/react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,6 +20,8 @@ import { ProfilePage } from "@/pages/ProfilePage";
 import { SecretSantaPage } from "@/pages/SecretSantaPage";
 import { SignupPage } from "@/pages/SignupPage";
 
+const ParkingPage = lazy(() => import("@/pages/ParkingPage"));
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -39,6 +42,16 @@ export function App() {
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />
+                <Route
+                  path="/parking"
+                  element={
+                    <Suspense
+                      fallback={<div className="h-dvh w-screen bg-bg" />}
+                    >
+                      <ParkingPage />
+                    </Suspense>
+                  }
+                />
 
                 <Route element={<RequireAuth />}>
                   <Route path="/pending" element={<PendingApprovalPage />} />
