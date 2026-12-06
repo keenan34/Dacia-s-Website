@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import {
   DEFAULT_AVATAR_CROP,
@@ -36,6 +37,10 @@ export function AvatarCropModal({
 }: AvatarCropModalProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [crop, setCrop] = useState<AvatarCrop>(initialCrop);
+  const [naturalSize, setNaturalSize] = useState<{
+    w: number;
+    h: number;
+  } | null>(null);
 
   const dragRef = useRef<{
     startX: number;
@@ -63,9 +68,14 @@ export function AvatarCropModal({
   }, [onCancel]);
 
   const previewSrc = objectUrl || imageUrl || "";
+  const isSquareAtMinZoom =
+    crop.zoom <= 1.01 &&
+    Boolean(naturalSize && Math.abs(naturalSize.w - naturalSize.h) <= 2);
 
   function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.currentTarget.setPointerCapture) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -75,20 +85,39 @@ export function AvatarCropModal({
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!dragRef.current) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
+    const drag = dragRef.current;
+    if (!drag) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
     const sensitivity = 100 / CROP_VIEW_SIZE;
+    const nextX = clamp(drag.originX - dx * sensitivity, 0, 100);
+    const nextY = clamp(drag.originY - dy * sensitivity, 0, 100);
 
     setCrop((prev) => ({
       ...prev,
-      x: clamp(dragRef.current!.originX - dx * sensitivity, 0, 100),
-      y: clamp(dragRef.current!.originY - dy * sensitivity, 0, 100),
+      x: nextX,
+      y: nextY,
     }));
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (
+      e.currentTarget.hasPointerCapture &&
+      e.currentTarget.hasPointerCapture(e.pointerId)
+    ) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     dragRef.current = null;
+  }
+
+  function handleWheel(e: ReactWheelEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    setCrop((prev) => ({
+      ...prev,
+      zoom: Number(clamp(prev.zoom + delta, 1, 3).toFixed(2)),
+    }));
   }
 
   return (
@@ -121,15 +150,19 @@ export function AvatarCropModal({
         </div>
 
         <p className="text-xs text-muted">
-          Drag to frame and zoom in. Works on photos and animated GIFs.
+          {isSquareAtMinZoom
+            ? "Image already fits 1:1. Zoom in to reposition."
+            : "Drag to frame · Scroll or slide to zoom."}
         </p>
 
         <div className="flex justify-center">
           <div
+            data-testid="crop-stage"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onWheel={handleWheel}
             style={{ width: CROP_VIEW_SIZE, height: CROP_VIEW_SIZE }}
             className="relative touch-none select-none overflow-hidden border border-text bg-bg cursor-grab active:cursor-grabbing"
           >
@@ -138,6 +171,13 @@ export function AvatarCropModal({
                 src={previewSrc}
                 alt="Crop preview"
                 draggable={false}
+                onLoad={(e) => {
+                  const target = e.currentTarget;
+                  setNaturalSize({
+                    w: target.naturalWidth,
+                    h: target.naturalHeight,
+                  });
+                }}
                 style={getAvatarImageStyle(null, crop)}
                 className="pointer-events-none h-full w-full object-cover"
               />

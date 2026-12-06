@@ -2,6 +2,7 @@ import { MotionConfig } from "motion/react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import {
   RequireAdmin,
@@ -30,40 +31,45 @@ const queryClient = new QueryClient({
 
 export function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/signup" element={<SignupPage />} />
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignupPage />} />
 
-              <Route element={<RequireAuth />}>
-                <Route path="/pending" element={<PendingApprovalPage />} />
+                <Route element={<RequireAuth />}>
+                  <Route path="/pending" element={<PendingApprovalPage />} />
 
-                <Route element={<RequireApproved />}>
-                  <Route element={<AppShell />}>
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/members" element={<MembersPage />} />
-                    <Route
-                      path="/members/:username"
-                      element={<MemberDetailPage />}
-                    />
-                    <Route path="/secret-santa" element={<SecretSantaPage />} />
-                    <Route path="/profile" element={<ProfilePage />} />
-                    <Route element={<RequireAdmin />}>
-                      <Route path="/admin" element={<AdminPage />} />
+                  <Route element={<RequireApproved />}>
+                    <Route element={<AppShell />}>
+                      <Route path="/" element={<HomePage />} />
+                      <Route path="/members" element={<MembersPage />} />
+                      <Route
+                        path="/members/:username"
+                        element={<MemberDetailPage />}
+                      />
+                      <Route
+                        path="/secret-santa"
+                        element={<SecretSantaPage />}
+                      />
+                      <Route path="/profile" element={<ProfilePage />} />
+                      <Route element={<RequireAdmin />}>
+                        <Route path="/admin" element={<AdminPage />} />
+                      </Route>
                     </Route>
                   </Route>
                 </Route>
-              </Route>
 
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </AuthProvider>
-      </QueryClientProvider>
-    </MotionConfig>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }
 
