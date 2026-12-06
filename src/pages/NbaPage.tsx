@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard } from "@/features/nba/PropCard";
 import { loadCustomLines, saveCustomLines } from "@/features/nba/storage";
-import { rankHottestProps } from "@/features/nba/streakEngine";
+import { evaluateProp, rankHottestProps } from "@/features/nba/streakEngine";
 import {
   NBA_STATS,
   type EvaluatedProp,
@@ -60,6 +60,8 @@ export function NbaPage() {
   const [inspectedProp, setInspectedProp] = useState<EvaluatedProp | null>(
     null,
   );
+  // Freeze card order & membership while the user adjusts +/- lines so cards never vanish or jump under the cursor
+  const [lockedOrderKeys, setLockedOrderKeys] = useState<string[] | null>(null);
 
   const [customLines, setCustomLines] = useState<Record<string, number>>(() =>
     loadCustomLines(selectedIsoDate),
@@ -68,7 +70,12 @@ export function NbaPage() {
   useEffect(() => {
     setCustomLines(loadCustomLines(selectedIsoDate));
     setSelectedGameId("ALL");
+    setLockedOrderKeys(null);
   }, [selectedIsoDate]);
+
+  useEffect(() => {
+    setLockedOrderKeys(null);
+  }, [view, direction, statFilter, minL5Hits, selectedGameId, search]);
 
   useEffect(() => {
     saveCustomLines(selectedIsoDate, customLines);
@@ -114,11 +121,42 @@ export function NbaPage() {
     ],
   );
 
+  const playersById = useMemo(
+    () => new Map(players.map((p) => [p.id, p])),
+    [players],
+  );
+
+  const displayedProps = useMemo(() => {
+    if (!lockedOrderKeys) {
+      return rankedProps.slice(0, 48);
+    }
+    const items: EvaluatedProp[] = [];
+    for (const key of lockedOrderKeys) {
+      const sep = key.lastIndexOf(":");
+      if (sep <= 0) continue;
+      const playerId = key.slice(0, sep);
+      const stat = key.slice(sep + 1) as NbaStatKey;
+      const player = playersById.get(playerId);
+      if (!player) continue;
+      items.push(
+        evaluateProp({
+          player,
+          stat,
+          direction,
+          customLine: customLines[key],
+        }),
+      );
+    }
+    return items;
+  }, [customLines, direction, lockedOrderKeys, playersById, rankedProps]);
+
   function handleAdjustLine(key: string, nextLine: number) {
+    setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
     setCustomLines((prev) => ({ ...prev, [key]: nextLine }));
   }
 
   function handleResetLine(key: string) {
+    setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
     setCustomLines((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -398,7 +436,7 @@ export function NbaPage() {
           <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
             No NBA games scheduled for {selectedIsoDate}. Try another date above.
           </div>
-        ) : rankedProps.length === 0 ? (
+        ) : displayedProps.length === 0 ? (
           <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
             No props match your current filters. Try lowering the L5 filter to{" "}
             <button
@@ -412,16 +450,29 @@ export function NbaPage() {
           </div>
         ) : (
           <>
-            <div className="flex items-baseline justify-between text-xs text-muted">
-              <span>
-                Showing top {Math.min(rankedProps.length, 48)} of{" "}
-                {rankedProps.length} props (tap any player for full L10 log)
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span>
+                  {lockedOrderKeys
+                    ? `Showing ${displayedProps.length} props (order paused while editing)`
+                    : `Showing top ${displayedProps.length} of ${rankedProps.length} props`}{" "}
+                  · tap any player for full L10 log
+                </span>
+                {lockedOrderKeys ? (
+                  <button
+                    type="button"
+                    onClick={() => setLockedOrderKeys(null)}
+                    className="cursor-pointer border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text transition-colors hover:border-text"
+                  >
+                    Re-sort list
+                  </button>
+                ) : null}
+              </div>
               <span className="font-mono">Matchups vary — verify injury news</span>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {rankedProps.slice(0, 48).map((prop) => (
+              {displayedProps.map((prop) => (
                 <PropCard
                   key={prop.key}
                   prop={prop}
