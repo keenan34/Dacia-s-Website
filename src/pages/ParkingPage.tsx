@@ -172,15 +172,15 @@ export function ParkingPage() {
               type: "raster",
               source: "osm",
               paint: {
-                "raster-saturation": -0.45,
-                "raster-brightness-max": 0.85,
-                "raster-contrast": 0.1,
+                "raster-saturation": -0.9,
+                "raster-brightness-max": 0.42,
+                "raster-contrast": 0.25,
               },
             },
           ],
         },
         center: CHICAGO_CENTER,
-        zoom: 13,
+        zoom: 14.5,
         minZoom: 10,
         maxZoom: 19,
       });
@@ -205,7 +205,7 @@ export function ParkingPage() {
     );
 
     map.on("load", () => {
-      // 1. Free street blocks (lazy loaded right after permit blocks)
+      // 1. Free street blocks (every non-permit street in Chicago, visible at all zooms)
       map.addSource("free-blocks", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -214,7 +214,6 @@ export function ParkingPage() {
         id: "free-blocks-line",
         type: "line",
         source: "free-blocks",
-        minzoom: 12.5,
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": COLOR_FREE,
@@ -222,14 +221,16 @@ export function ParkingPage() {
             "interpolate",
             ["linear"],
             ["zoom"],
-            12.5,
-            1.2,
+            10,
+            1,
+            13,
+            2.4,
             15,
-            2.6,
+            4,
             17,
-            4.5,
+            6.5,
           ],
-          "line-opacity": 0.72,
+          "line-opacity": 0.9,
         },
       });
 
