@@ -33,7 +33,12 @@ const STATUS_META: Record<
   unknown: { label: "Unknown hours", colorClass: "bg-[#71717a]" },
 };
 
-const PRESETS: Array<{ label: string; rule: ZoneRule[] }> = [
+const PRESETS: Array<{ label: string; rule: ZoneRule[]; isFree?: boolean }> = [
+  {
+    label: "Free Parking (Always Free)",
+    rule: [{ days: [], start: "00:00", end: "00:00" }],
+    isFree: true,
+  },
   {
     label: "No Parking Anytime (Permit Only)",
     rule: [{ days: [...ALL_DAYS], start: "00:00", end: "24:00" }],
@@ -58,7 +63,14 @@ const PRESETS: Array<{ label: string; rule: ZoneRule[] }> = [
   },
 ];
 
+function isFreeParkingRules(rules: ZoneRule[]): boolean {
+  return rules.length === 1 && rules[0].days.length === 0;
+}
+
 function formatRuleSummary(r: ZoneRule): string {
+  if (r.days.length === 0) {
+    return "Free parking (no permit required)";
+  }
   const isAllDays = r.days.length === 7;
   const is24h =
     r.start === r.end || (r.start === "00:00" && r.end === "24:00");
@@ -123,7 +135,10 @@ export function BlockInspector({
 
   function handleSave() {
     if (!block.zn) return;
-    const validRules = rules.filter((r) => r.days.length > 0);
+    const isFree = isFreeParkingRules(rules);
+    const validRules = isFree
+      ? [{ days: [], start: "00:00", end: "00:00" }]
+      : rules.filter((r) => r.days.length > 0);
     if (validRules.length === 0) return;
 
     onSaveZoneHours({
@@ -250,7 +265,11 @@ export function BlockInspector({
                         preset.rule.map((r) => ({ ...r, days: [...r.days] })),
                       )
                     }
-                    className="cursor-pointer border border-border bg-bg px-2.5 py-1 text-xs text-muted hover:border-border-strong hover:text-text"
+                    className={`cursor-pointer border px-2.5 py-1 text-xs transition-colors ${
+                      preset.isFree
+                        ? "border-[#22c55e] bg-bg text-[#22c55e] hover:bg-[#22c55e] hover:text-bg"
+                        : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                    }`}
                   >
                     {preset.label}
                   </button>
@@ -258,6 +277,12 @@ export function BlockInspector({
               </div>
             </div>
 
+            {isFreeParkingRules(rules) ? (
+              <div className="border border-[#22c55e] bg-bg p-3 text-xs text-[#22c55e]">
+                Marked as <strong>Free Parking</strong> — no permit required at
+                any hour. Click Save to apply to all Zone {block.zn} blocks.
+              </div>
+            ) : (
             <div className="space-y-3">
               {rules.map((r, idx) => (
                 <div
@@ -382,6 +407,7 @@ export function BlockInspector({
                 <span>Add another rule</span>
               </button>
             </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1 text-xs text-muted">
