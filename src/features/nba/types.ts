@@ -1,6 +1,23 @@
-export type NbaStatKey = "PTS" | "REB" | "AST" | "3PM" | "PRA";
+export type NbaStatKey =
+  | "PTS"
+  | "REB"
+  | "AST"
+  | "3PM"
+  | "PRA"
+  | "STL"
+  | "BLK"
+  | "STL+BLK";
 
-export const NBA_STATS: NbaStatKey[] = ["PTS", "REB", "AST", "3PM", "PRA"];
+export const NBA_STATS: NbaStatKey[] = [
+  "PTS",
+  "REB",
+  "AST",
+  "3PM",
+  "PRA",
+  "STL",
+  "BLK",
+  "STL+BLK",
+];
 
 export type PropDirection = "over" | "under";
 
@@ -17,6 +34,9 @@ export interface PlayerGameLog {
   ast: number;
   tpm: number; // 3-pointers made
   pra: number;
+  stl: number;
+  blk: number;
+  stocks: number; // stl + blk
 }
 
 export interface NbaTeamInfo {

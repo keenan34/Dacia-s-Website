@@ -57,6 +57,8 @@ export function NbaPage() {
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
   const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [inspectedProp, setInspectedProp] = useState<EvaluatedProp | null>(
     null,
   );
@@ -70,12 +72,21 @@ export function NbaPage() {
   useEffect(() => {
     setCustomLines(loadCustomLines(selectedIsoDate));
     setSelectedGameId("ALL");
+    setSelectedPlayerId(null);
     setLockedOrderKeys(null);
   }, [selectedIsoDate]);
 
   useEffect(() => {
     setLockedOrderKeys(null);
-  }, [view, direction, statFilter, minL5Hits, selectedGameId, search]);
+  }, [
+    view,
+    direction,
+    statFilter,
+    minL5Hits,
+    selectedGameId,
+    selectedPlayerId,
+    search,
+  ]);
 
   useEffect(() => {
     saveCustomLines(selectedIsoDate, customLines);
@@ -90,6 +101,30 @@ export function NbaPage() {
   const games = data?.games ?? [];
   const players = data?.players ?? [];
 
+  const playersById = useMemo(
+    () => new Map(players.map((p) => [p.id, p])),
+    [players],
+  );
+
+  const selectedPlayer = selectedPlayerId
+    ? (playersById.get(selectedPlayerId) ?? null)
+    : null;
+
+  // Quick-pick player search results across the entire slate (ignores minL5Hits)
+  const matchingPlayers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    return players
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.teamAbbr.toLowerCase().includes(q) ||
+          p.opponentAbbr.toLowerCase().includes(q),
+      )
+      .sort((a, b) => b.avgMin - a.avgMin)
+      .slice(0, 8);
+  }, [players, search]);
+
   // Default to first game when switching into By Game view
   const activeGameIdForTab =
     view === "games"
@@ -98,33 +133,42 @@ export function NbaPage() {
         : (games[0]?.id ?? "ALL")
       : selectedGameId;
 
-  const rankedProps = useMemo(
-    () =>
-      rankHottestProps({
-        players,
-        direction,
-        statFilter,
-        gameFilter: activeGameIdForTab,
-        minL5Hits: view === "hot" ? minL5Hits : 0,
-        search,
-        customLines,
-      }),
-    [
-      activeGameIdForTab,
-      customLines,
-      direction,
-      minL5Hits,
-      players,
-      search,
-      statFilter,
-      view,
-    ],
-  );
+  const rankedProps = useMemo(() => {
+    // When inspecting a specific player, show ALL of their props (PTS, REB, AST, 3PM, PRA, STL, BLK, STL+BLK)
+    if (selectedPlayer) {
+      const statsToShow: NbaStatKey[] =
+        statFilter === "ALL" ? NBA_STATS : [statFilter];
+      return statsToShow.map((stat) =>
+        evaluateProp({
+          player: selectedPlayer,
+          stat,
+          direction,
+          customLine: customLines[`${selectedPlayer.id}:${stat}`],
+        }),
+      );
+    }
 
-  const playersById = useMemo(
-    () => new Map(players.map((p) => [p.id, p])),
-    [players],
-  );
+    const isSearching = search.trim().length > 0;
+    return rankHottestProps({
+      players,
+      direction,
+      statFilter,
+      gameFilter: isSearching ? "ALL" : activeGameIdForTab,
+      minL5Hits: isSearching || view !== "hot" ? 0 : minL5Hits,
+      search,
+      customLines,
+    });
+  }, [
+    activeGameIdForTab,
+    customLines,
+    direction,
+    minL5Hits,
+    players,
+    search,
+    selectedPlayer,
+    statFilter,
+    view,
+  ]);
 
   const displayedProps = useMemo(() => {
     if (!lockedOrderKeys) {
@@ -401,9 +445,14 @@ export function NbaPage() {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search player or team..."
-              aria-label="Search player or team"
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (selectedPlayerId) setSelectedPlayerId(null);
+              }}
+              placeholder="Find player or team..."
+              aria-label="Find player or team"
               className="min-h-[40px] w-full border border-border bg-bg py-1.5 pr-9 pl-9 text-base text-text placeholder:text-muted focus:border-text focus:outline-none sm:min-h-0 sm:text-sm"
             />
             {search ? (
@@ -416,8 +465,121 @@ export function NbaPage() {
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : null}
+
+            {/* Quick-pick player lookup dropdown */}
+            {searchFocused && matchingPlayers.length > 0 ? (
+              <div className="absolute right-0 left-0 z-30 mt-1 border border-border-strong bg-surface">
+                {matchingPlayers.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setSelectedPlayerId(p.id);
+                      setSearch("");
+                      setSearchFocused(false);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-border px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-surface-hover"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <img
+                        src={p.headshot}
+                        alt={p.name}
+                        className="h-8 w-10 shrink-0 border border-border bg-bg object-contain object-bottom"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-text">
+                          {p.name}
+                        </p>
+                        <p className="flex items-center gap-1 font-mono text-[11px] text-muted">
+                          <img
+                            src={p.teamLogo}
+                            alt={p.teamAbbr}
+                            className="h-3.5 w-3.5 object-contain"
+                          />
+                          <span>{p.teamAbbr}</span>
+                          <span>{p.isHome ? "vs" : "@"}</span>
+                          <span>{p.opponentAbbr}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-muted">
+                      {p.avgMin}m
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
+
+        {/* Individual Player Spotlight Banner */}
+        {selectedPlayer ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 border border-accent bg-surface p-4">
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-20 shrink-0 overflow-hidden border border-border-strong bg-bg">
+                <img
+                  src={selectedPlayer.headshot}
+                  alt={selectedPlayer.name}
+                  className="h-full w-full object-contain object-bottom"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-semibold text-text">
+                    {selectedPlayer.name}
+                  </h2>
+                  {selectedPlayer.jersey ? (
+                    <span className="font-mono text-xs text-muted">
+                      #{selectedPlayer.jersey}
+                    </span>
+                  ) : null}
+                  {selectedPlayer.position ? (
+                    <span className="font-mono text-xs text-muted">
+                      {selectedPlayer.position}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1 font-mono text-text">
+                    <img
+                      src={selectedPlayer.teamLogo}
+                      alt={selectedPlayer.teamAbbr}
+                      className="h-4 w-4 object-contain"
+                    />
+                    {selectedPlayer.teamAbbr}
+                  </span>
+                  <span>{selectedPlayer.isHome ? "vs" : "@"}</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-text">
+                    <img
+                      src={selectedPlayer.opponentLogo}
+                      alt={selectedPlayer.opponentAbbr}
+                      className="h-4 w-4 object-contain"
+                    />
+                    {selectedPlayer.opponentAbbr}
+                  </span>
+                  <span className="font-mono">
+                    · {selectedPlayer.avgMin}m L5
+                  </span>
+                  {selectedPlayer.injuryStatus ? (
+                    <span className="font-mono text-[#eab308]">
+                      · {selectedPlayer.injuryStatus}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedPlayerId(null)}
+              className="inline-flex cursor-pointer items-center gap-1.5 border border-border bg-bg px-3 py-2 font-mono text-xs text-text transition-colors hover:border-text"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to slate
+            </button>
+          </div>
+        ) : null}
 
         {/* Results */}
         {isLoading ? (

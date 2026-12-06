@@ -19,6 +19,12 @@ export function getStatValue(log: PlayerGameLog, stat: NbaStatKey): number {
       return log.tpm;
     case "PRA":
       return log.pra;
+    case "STL":
+      return log.stl ?? 0;
+    case "BLK":
+      return log.blk ?? 0;
+    case "STL+BLK":
+      return log.stocks ?? (log.stl ?? 0) + (log.blk ?? 0);
   }
 }
 
@@ -199,11 +205,16 @@ export function rankHottestProps(input: {
         customLine: customLines[overrideKey],
       });
 
-      // Skip trivial 0.5 3PM lines for non-shooters unless explicitly filtered or custom-set
+      // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
+      // unless the user explicitly filtered to that stat, searched, or set a custom line
+      const isLowVolumeStat =
+        stat === "3PM" || stat === "STL" || stat === "BLK" || stat === "STL+BLK";
       if (
-        stat === "3PM" &&
+        isLowVolumeStat &&
+        statFilter === "ALL" &&
+        !q &&
         evaluated.line <= 0.5 &&
-        evaluated.l10Avg < 0.8 &&
+        evaluated.l10Avg < 0.7 &&
         !evaluated.isCustomLine
       ) {
         continue;

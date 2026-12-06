@@ -143,6 +143,8 @@ function extractLast10Logs(
   const iPts = cols.findIndex((n) => n === "PTS" || n === "POINTS");
   const iReb = cols.findIndex((n) => n === "REB" || n === "TOTALREBOUNDS");
   const iAst = cols.findIndex((n) => n === "AST" || n === "ASSISTS");
+  const iStl = cols.findIndex((n) => n === "STL" || n === "STEALS");
+  const iBlk = cols.findIndex((n) => n === "BLK" || n === "BLOCKS");
   const i3pt = cols.findIndex(
     (n) =>
       n === "3PT" ||
@@ -172,6 +174,9 @@ function extractLast10Logs(
     ast: number;
     tpm: number;
     pra: number;
+    stl: number;
+    blk: number;
+    stocks: number;
   }> = [];
 
   for (const st of gl.seasonTypes) {
@@ -197,6 +202,8 @@ function extractLast10Logs(
         const pts = parseNum(stats[iPts]);
         const reb = parseNum(stats[iReb]);
         const ast = parseNum(stats[iAst]);
+        const stl = iStl >= 0 ? parseNum(stats[iStl]) : 0;
+        const blk = iBlk >= 0 ? parseNum(stats[iBlk]) : 0;
         const tpm = i3pt >= 0 ? parseMadeFromSplit(stats[i3pt]) : 0;
         const oppAbbr = meta?.opponent?.abbreviation ?? "OPP";
 
@@ -213,6 +220,9 @@ function extractLast10Logs(
           ast,
           tpm,
           pra: pts + reb + ast,
+          stl,
+          blk,
+          stocks: stl + blk,
         });
       }
     }
@@ -232,7 +242,15 @@ function extractLast10Logs(
   return recent;
 }
 
-type BookStatKey = "PTS" | "REB" | "AST" | "3PM" | "PRA";
+type BookStatKey =
+  | "PTS"
+  | "REB"
+  | "AST"
+  | "3PM"
+  | "PRA"
+  | "STL"
+  | "BLK"
+  | "STL+BLK";
 
 interface OddsEventPayload {
   bookmakers?: Array<{
@@ -255,7 +273,13 @@ const MARKET_KEY_MAP: Record<string, BookStatKey> = {
   player_assists: "AST",
   player_threes: "3PM",
   player_points_rebounds_assists: "PRA",
+  player_steals: "STL",
+  player_blocks: "BLK",
+  player_blocks_steals: "STL+BLK",
 };
+
+const REQUESTED_MARKETS =
+  "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists,player_steals,player_blocks,player_blocks_steals";
 
 function mergeEventOddsIntoMap(
   odds: OddsEventPayload | null,
@@ -330,8 +354,7 @@ async function fetchPropLineOdds(
       : allEvents;
 
   const targetEvents = (matching.length > 0 ? matching : allEvents).slice(0, 15);
-  const markets =
-    "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists";
+  const markets = REQUESTED_MARKETS;
 
   await mapWithConcurrency(targetEvents, 5, async (ev) => {
     const odds = await fetchJson<OddsEventPayload>(
@@ -356,8 +379,7 @@ async function fetchTheOddsApiLines(
   );
   if (!events || events.length === 0) return map;
 
-  const markets =
-    "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists";
+  const markets = REQUESTED_MARKETS;
 
   await mapWithConcurrency(events.slice(0, 12), 4, async (ev) => {
     const odds = await fetchJson<OddsEventPayload>(

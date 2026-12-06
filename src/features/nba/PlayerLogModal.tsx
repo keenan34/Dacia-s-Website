@@ -130,6 +130,15 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                 <th className="border-b border-border px-3 py-2.5 font-medium">
                   PRA
                 </th>
+                <th className="border-b border-border px-3 py-2.5 font-medium">
+                  STL
+                </th>
+                <th className="border-b border-border px-3 py-2.5 font-medium">
+                  BLK
+                </th>
+                <th className="border-b border-border px-3 py-2.5 font-medium">
+                  S+B
+                </th>
                 <th className="border-b border-border px-3 py-2.5 text-right font-medium">
                   Result
                 </th>
@@ -182,6 +191,17 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                     </td>
                     <td className={`px-3 py-2.5 tabular-nums ${cellClass("PRA")}`}>
                       {g.pra}
+                    </td>
+                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("STL")}`}>
+                      {g.stl ?? 0}
+                    </td>
+                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("BLK")}`}>
+                      {g.blk ?? 0}
+                    </td>
+                    <td
+                      className={`px-3 py-2.5 tabular-nums ${cellClass("STL+BLK")}`}
+                    >
+                      {g.stocks ?? (g.stl ?? 0) + (g.blk ?? 0)}
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <span

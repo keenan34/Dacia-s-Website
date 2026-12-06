@@ -12,6 +12,8 @@ function makeLog(
   reb: number,
   ast: number,
   tpm: number,
+  stl = 1,
+  blk = 1,
 ): PlayerGameLog {
   return {
     gameId: `g-${idx}`,
@@ -26,6 +28,9 @@ function makeLog(
     ast,
     tpm,
     pra: pts + reb + ast,
+    stl,
+    blk,
+    stocks: stl + blk,
   };
 }
 
@@ -109,5 +114,16 @@ describe("NBA streakEngine", () => {
     expect(ranked[0].hotScore).toBeGreaterThanOrEqual(
       ranked[ranked.length - 1].hotScore,
     );
+  });
+
+  it("evaluates defensive props (STL, BLK, STL+BLK)", () => {
+    const stocks = evaluateProp({
+      player: hotPlayer,
+      stat: "STL+BLK",
+      direction: "over",
+      customLine: 1.5,
+    });
+    expect(stocks.l5Hits).toBe(5);
+    expect(stocks.l5Avg).toBe(2);
   });
 });
