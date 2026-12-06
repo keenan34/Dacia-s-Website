@@ -1340,6 +1340,8 @@ export function ParkingPage() {
       {selectedBlock && selectedStatus ? (
         <BlockInspector
           block={selectedBlock.props}
+          lat={selectedBlock.lat}
+          lng={selectedBlock.lng}
           status={selectedStatus}
           existingHours={
             selectedBlock.props.zn

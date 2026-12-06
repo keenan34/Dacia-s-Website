@@ -1,4 +1,4 @@
-import { Plus, Trash2, X } from "lucide-react";
+import { ExternalLink, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/Button";
 import {
@@ -12,6 +12,8 @@ import {
 
 interface BlockInspectorProps {
   block: ParkingBlockProps;
+  lat: number;
+  lng: number;
   status: EvaluatedStatus;
   existingHours?: ZoneHoursEntry;
   isMetered: boolean;
@@ -62,6 +64,8 @@ function todayIso(): string {
 
 export function BlockInspector({
   block,
+  lat,
+  lng,
   status,
   existingHours,
   isMetered,
@@ -91,6 +95,7 @@ export function BlockInspector({
   const meta = STATUS_META[status.status];
   const sideLabel =
     block.sd === "O" ? "Odd side" : block.sd === "E" ? "Even side" : "Both";
+  const streetViewUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
 
   function toggleDay(ruleIdx: number, day: DayOfWeek) {
     setRules((prev) =>
@@ -191,6 +196,16 @@ export function BlockInspector({
             </Button>
           ) : null}
         </div>
+
+        <a
+          href={streetViewUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-[40px] w-full items-center justify-center gap-2 border border-border bg-bg px-3 py-2 text-xs font-medium text-text transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover"
+        >
+          <ExternalLink className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+          <span>Check sign in Street View</span>
+        </a>
 
         {block.zn && existingHours && !editingHours ? (
           <div className="space-y-1.5 border border-border bg-bg p-3 text-xs">
