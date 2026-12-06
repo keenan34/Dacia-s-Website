@@ -92,6 +92,7 @@ function normalizeName(name: string): string {
 }
 
 interface EspnGamelogResponse {
+  labels?: string[];
   names?: string[];
   events?: Record<
     string,
@@ -116,16 +117,25 @@ interface EspnGamelogResponse {
 }
 
 function extractLast10Logs(gl: EspnGamelogResponse | null) {
-  if (!gl || !Array.isArray(gl.names) || !Array.isArray(gl.seasonTypes)) {
+  const rawCols = Array.isArray(gl?.labels) && gl.labels.length > 0
+    ? gl.labels
+    : gl?.names;
+  if (!gl || !Array.isArray(rawCols) || !Array.isArray(gl.seasonTypes)) {
     return [];
   }
 
-  const names = gl.names.map((n) => n.toUpperCase());
-  const iMin = names.indexOf("MIN");
-  const iPts = names.indexOf("PTS");
-  const iReb = names.indexOf("REB");
-  const iAst = names.indexOf("AST");
-  const i3pt = names.findIndex((n) => n === "3PT" || n === "3PM-A" || n === "3PM");
+  const cols = rawCols.map((n) => n.toUpperCase());
+  const iMin = cols.findIndex((n) => n === "MIN" || n === "MINUTES");
+  const iPts = cols.findIndex((n) => n === "PTS" || n === "POINTS");
+  const iReb = cols.findIndex((n) => n === "REB" || n === "TOTALREBOUNDS");
+  const iAst = cols.findIndex((n) => n === "AST" || n === "ASSISTS");
+  const i3pt = cols.findIndex(
+    (n) =>
+      n === "3PT" ||
+      n === "3PM-A" ||
+      n === "3PM" ||
+      n === "THREEPOINTFIELDGOALSMADE-THREEPOINTFIELDGOALSATTEMPTED",
+  );
 
   if (iPts === -1 || iReb === -1 || iAst === -1) return [];
 
