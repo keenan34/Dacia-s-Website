@@ -301,42 +301,70 @@ export function BlockInspector({
                     })}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-xs text-muted">
-                      <span>Start</span>
-                      <input
-                        type="time"
-                        value={r.start === "24:00" ? "00:00" : r.start}
-                        onChange={(e) =>
-                          setRules((prev) =>
-                            prev.map((item, i) =>
-                              i === idx
-                                ? { ...item, start: e.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        className="w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs text-text"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs text-muted">
-                      <span>End</span>
-                      <input
-                        type="time"
-                        value={r.end === "24:00" ? "23:59" : r.end}
-                        onChange={(e) =>
-                          setRules((prev) =>
-                            prev.map((item, i) =>
-                              i === idx
-                                ? { ...item, end: e.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        className="w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs text-text"
-                      />
-                    </label>
-                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      checked={
+                        r.start === r.end ||
+                        (r.start === "00:00" && r.end === "24:00")
+                      }
+                      onChange={(e) =>
+                        setRules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? e.target.checked
+                                ? { ...item, start: "00:00", end: "24:00" }
+                                : { ...item, start: "18:00", end: "06:00" }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="accent-accent"
+                    />
+                    <span>Anytime (24 hours — no parking except permit)</span>
+                  </label>
+
+                  {!(
+                    r.start === r.end ||
+                    (r.start === "00:00" && r.end === "24:00")
+                  ) ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-xs text-muted">
+                        <span>Start</span>
+                        <input
+                          type="time"
+                          value={r.start}
+                          onChange={(e) =>
+                            setRules((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, start: e.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs text-text"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs text-muted">
+                        <span>End</span>
+                        <input
+                          type="time"
+                          value={r.end}
+                          onChange={(e) =>
+                            setRules((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, end: e.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="w-full border border-border bg-surface px-2 py-1.5 font-mono text-xs text-text"
+                        />
+                      </label>
+                    </div>
+                  ) : null}
                 </div>
               ))}
 
