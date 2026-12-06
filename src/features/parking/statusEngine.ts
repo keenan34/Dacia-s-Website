@@ -147,9 +147,16 @@ export function evaluateBlockStatus(input: {
       };
     }
     if (zoneState === "active") {
+      const isAnytime = entry?.rule.some(
+        (r) =>
+          r.days.length === 7 &&
+          (r.start === r.end || (r.start === "00:00" && r.end === "24:00")),
+      );
       return {
         status: "permit_active",
-        reason: `Zone ${props.zn} permit required right now`,
+        reason: isAnytime
+          ? `Zone ${props.zn} — No parking anytime except permit`
+          : `Zone ${props.zn} permit required right now`,
       };
     }
     return {

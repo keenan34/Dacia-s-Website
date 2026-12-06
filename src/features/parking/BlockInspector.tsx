@@ -35,7 +35,7 @@ const STATUS_META: Record<
 
 const PRESETS: Array<{ label: string; rule: ZoneRule[] }> = [
   {
-    label: "All Times",
+    label: "No Parking Anytime (Permit Only)",
     rule: [{ days: [...ALL_DAYS], start: "00:00", end: "24:00" }],
   },
   {
@@ -57,6 +57,17 @@ const PRESETS: Array<{ label: string; rule: ZoneRule[] }> = [
     ],
   },
 ];
+
+function formatRuleSummary(r: ZoneRule): string {
+  const isAllDays = r.days.length === 7;
+  const is24h =
+    r.start === r.end || (r.start === "00:00" && r.end === "24:00");
+  if (isAllDays && is24h) {
+    return "No parking anytime except permit";
+  }
+  const dayLabel = isAllDays ? "All Days" : r.days.join(", ");
+  return is24h ? `${dayLabel} · 24 hours` : `${dayLabel} · ${r.start}–${r.end}`;
+}
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -214,8 +225,7 @@ export function BlockInspector({
             </p>
             {existingHours.rule.map((r, idx) => (
               <p key={idx} className="font-mono text-muted">
-                {r.days.length === 7 ? "All Days" : r.days.join(", ")} ·{" "}
-                {r.start}–{r.end}
+                {formatRuleSummary(r)}
               </p>
             ))}
             <p className="text-[11px] text-muted">
