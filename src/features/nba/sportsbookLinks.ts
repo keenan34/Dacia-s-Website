@@ -1,0 +1,359 @@
+import type { NbaStatKey, PropDirection } from "./types";
+
+export interface FanDuelLegMatch {
+  marketId: string; // e.g. "42.631380433" (shared) or "717.201483720" (state)
+  selectionId: string; // e.g. "12257187"
+  line: number;
+  isStateOnly: boolean; // true if marketId does NOT start with "42."
+}
+
+export interface DraftKingsLegMatch {
+  eventId: string;
+  outcomeId: string; // e.g. "0QA395666908#2395370819_13L42648Q11964356459Q20"
+  line: number;
+}
+
+export interface BookLegMatches {
+  fanduel?: FanDuelLegMatch;
+  draftkings?: DraftKingsLegMatch;
+}
+
+export type StatBookMatches = {
+  over?: BookLegMatches;
+  under?: BookLegMatches;
+};
+
+const FD_MARKET_ID_RE = /^\d+\.\d+$/;
+const FD_SELECTION_ID_RE = /^\d+$/;
+
+export function normalizePlayerName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, "")
+    .replace(/\b(jr|sr|ii|iii|iv)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isValidFanDuelIds(
+  marketId: string,
+  selectionId: string,
+): boolean {
+  return (
+    FD_MARKET_ID_RE.test(marketId) && FD_SELECTION_ID_RE.test(selectionId)
+  );
+}
+
+/**
+ * Builds a FanDuel addToBetslip deep link.
+ * Brackets are intentionally NOT URL-encoded per FanDuel's requirement.
+ * Returns null if ANY leg is missing a valid FanDuel match (never half-matches).
+ */
+export function buildFanDuelSlipUrl(
+  legs: Array<{
+    fanduel?: FanDuelLegMatch;
+    line: number;
+  }>,
+): { url: string; hasStateOnlyLeg: boolean } | null {
+  if (legs.length === 0) return null;
+
+  const matched: FanDuelLegMatch[] = [];
+  let hasStateOnlyLeg = false;
+
+  for (const leg of legs) {
+    const fd = leg.fanduel;
+    if (!fd) return null;
+    if (Math.abs(fd.line - leg.line) > 0.001) return null;
+    if (!isValidFanDuelIds(fd.marketId, fd.selectionId)) return null;
+    if (fd.isStateOnly || !fd.marketId.startsWith("42.")) {
+      hasStateOnlyLeg = true;
+    }
+    matched.push(fd);
+  }
+
+  const q = matched
+    .map((l, i) => `marketId[${i}]=${l.marketId}&selectionId[${i}]=${l.selectionId}`)
+    .join("&");
+
+  return {
+    url: `https://sportsbook.fanduel.com/addToBetslip?${q}`,
+    hasStateOnlyLeg,
+  };
+}
+
+/**
+ * Builds a DraftKings deep link with outcome IDs joined by "+".
+ * Each individual outcome ID is percent-encoded (DK IDs contain "#" characters),
+ * while the "+" separator between outcomes is left unencoded.
+ * Returns null if ANY leg is missing a valid DraftKings match (never half-matches).
+ */
+export function buildDraftKingsSlipUrl(
+  legs: Array<{
+    draftkings?: DraftKingsLegMatch;
+    line: number;
+  }>,
+): string | null {
+  if (legs.length === 0) return null;
+
+  const matched: DraftKingsLegMatch[] = [];
+  for (const leg of legs) {
+    const dk = leg.draftkings;
+    if (!dk || !dk.outcomeId || !dk.eventId) return null;
+    if (Math.abs(dk.line - leg.line) > 0.001) return null;
+    matched.push(dk);
+  }
+
+  const uniqueEvents = new Set(matched.map((m) => m.eventId));
+  const encodedOutcomes = matched
+    .map((m) => encodeURIComponent(m.outcomeId))
+    .join("+");
+
+  if (uniqueEvents.size === 1) {
+    const eventId = matched[0].eventId;
+    return `https://sportsbook.draftkings.com/event/${encodeURIComponent(eventId)}?outcomes=${encodedOutcomes}`;
+  }
+
+  return `https://sportsbook.draftkings.com/leagues/basketball/nba?outcomes=${encodedOutcomes}`;
+}
+
+// ---------------------------------------------------------------------------
+// FanDuel event-page JSON parser (defensive: checks both marketType & marketName)
+// ---------------------------------------------------------------------------
+
+export interface FanDuelRawMarket {
+  marketId?: string;
+  marketName?: string;
+  marketType?: string;
+  eventId?: number | string;
+  associatedMarkets?: Array<{
+    externalMarketId?: string;
+  }>;
+  runners?: Array<{
+    selectionId?: number | string;
+    runnerName?: string;
+    handicap?: number;
+  }>;
+}
+
+function classifyFanDuelStat(market: FanDuelRawMarket): NbaStatKey | null {
+  const name = market.marketName ?? "";
+  const type = market.marketType ?? "";
+
+  // Exclude quarters, halves, and alternate lines
+  if (/1st|2nd|3rd|4th|quarter|qtr|half|alt/i.test(name)) return null;
+  if (/QUARTER|HALF|ALT/i.test(type)) return null;
+
+  if (/_TOTAL_POINTS_\+_REB_\+_AST$/i.test(type) || /-\s*Pts \+ Reb \+ Ast$/i.test(name)) {
+    return "PRA";
+  }
+  if (/_TOTAL_POINTS$/i.test(type) || /-\s*Points$/i.test(name)) {
+    return "PTS";
+  }
+  if (/_TOTAL_REBOUNDS$/i.test(type) || /-\s*Rebounds$/i.test(name)) {
+    return "REB";
+  }
+  if (/_TOTAL_ASSISTS$/i.test(type) || /-\s*Assists$/i.test(name)) {
+    return "AST";
+  }
+  if (
+    /_TOTAL_MADE_3_POINT_FIELD_GOALS$/i.test(type) ||
+    /-\s*Made Threes$/i.test(name)
+  ) {
+    return "3PM";
+  }
+  if (/_TOTAL_STEALS_\+_BLOCKS$/i.test(type) || /-\s*Steals \+ Blocks$/i.test(name)) {
+    return "STL+BLK";
+  }
+  if (/_TOTAL_STEALS$/i.test(type) || /-\s*Steals$/i.test(name)) {
+    return "STL";
+  }
+  if (/_TOTAL_BLOCKS$/i.test(type) || /-\s*Blocks$/i.test(name)) {
+    return "BLK";
+  }
+  return null;
+}
+
+export function resolveFanDuelMarketId(market: FanDuelRawMarket): {
+  marketId: string;
+  isStateOnly: boolean;
+} | null {
+  // Always prefer the universal "42." shared id from associatedMarkets
+  const shared = (market.associatedMarkets ?? [])
+    .map((a) => String(a.externalMarketId ?? ""))
+    .find((id) => id.startsWith("42.") && FD_MARKET_ID_RE.test(id));
+  if (shared) {
+    return { marketId: shared, isStateOnly: false };
+  }
+
+  const rawId = String(market.marketId ?? "");
+  if (FD_MARKET_ID_RE.test(rawId)) {
+    return { marketId: rawId, isStateOnly: !rawId.startsWith("42.") };
+  }
+  return null;
+}
+
+export function parseFanDuelEventMarkets(
+  markets: FanDuelRawMarket[],
+): Map<string, Partial<Record<NbaStatKey, StatBookMatches>>> {
+  const result = new Map<string, Partial<Record<NbaStatKey, StatBookMatches>>>();
+
+  for (const market of markets) {
+    const stat = classifyFanDuelStat(market);
+    if (!stat) continue;
+
+    const resolved = resolveFanDuelMarketId(market);
+    if (!resolved) continue;
+
+    const runners = market.runners ?? [];
+    if (runners.length !== 2) continue;
+
+    for (const runner of runners) {
+      const rName = runner.runnerName ?? "";
+      const selId = String(runner.selectionId ?? "");
+      if (!FD_SELECTION_ID_RE.test(selId)) continue;
+
+      const dirMatch = rName.match(/^(.+?)\s+(Over|Under)(?:\s+([\d.]+))?$/i);
+      if (!dirMatch) continue;
+
+      const playerRaw = dirMatch[1].trim();
+      const direction: PropDirection =
+        dirMatch[2].toLowerCase() === "over" ? "over" : "under";
+      const line =
+        typeof runner.handicap === "number" && Number.isFinite(runner.handicap)
+          ? runner.handicap
+          : dirMatch[3]
+            ? Number.parseFloat(dirMatch[3])
+            : Number.NaN;
+      if (!Number.isFinite(line) || line <= 0) continue;
+
+      const normPlayer = normalizePlayerName(playerRaw);
+      if (!normPlayer) continue;
+
+      const byStat = result.get(normPlayer) ?? {};
+      const byDir = byStat[stat] ?? {};
+      const existing = byDir[direction]?.fanduel;
+
+      // Prefer a 42. shared ID over a state-only ID if we see duplicates
+      if (!existing || (existing.isStateOnly && !resolved.isStateOnly)) {
+        byDir[direction] = {
+          ...byDir[direction],
+          fanduel: {
+            marketId: resolved.marketId,
+            selectionId: selId,
+            line,
+            isStateOnly: resolved.isStateOnly,
+          },
+        };
+        byStat[stat] = byDir;
+        result.set(normPlayer, byStat);
+      }
+    }
+  }
+
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// DraftKings leagueSubcategory JSON parser
+// ---------------------------------------------------------------------------
+
+export interface DraftKingsRawMarket {
+  id?: string;
+  eventId?: string;
+  name?: string;
+  subcategoryId?: string | number;
+  marketType?: { name?: string };
+}
+
+export interface DraftKingsRawSelection {
+  id?: string;
+  marketId?: string;
+  label?: string;
+  outcomeType?: string;
+  points?: number;
+  tags?: string[];
+  participants?: Array<{ name?: string; type?: string }>;
+}
+
+const DK_SUBCAT_TO_STAT: Record<string, NbaStatKey> = {
+  "12488": "PTS",
+  "12492": "REB",
+  "12495": "AST",
+  "12497": "3PM",
+  "5001": "PRA",
+};
+
+function classifyDraftKingsStat(market: DraftKingsRawMarket): NbaStatKey | null {
+  const sub = String(market.subcategoryId ?? "");
+  if (DK_SUBCAT_TO_STAT[sub]) return DK_SUBCAT_TO_STAT[sub];
+
+  const mt = market.marketType?.name ?? market.name ?? "";
+  if (/Points \+ Rebounds \+ Assists O\/U/i.test(mt)) return "PRA";
+  if (/Three Pointers Made O\/U/i.test(mt)) return "3PM";
+  if (/Points O\/U/i.test(mt)) return "PTS";
+  if (/Rebounds O\/U/i.test(mt)) return "REB";
+  if (/Assists O\/U/i.test(mt)) return "AST";
+  if (/Steals \+ Blocks O\/U/i.test(mt)) return "STL+BLK";
+  if (/Steals O\/U/i.test(mt)) return "STL";
+  if (/Blocks O\/U/i.test(mt)) return "BLK";
+  return null;
+}
+
+export function parseDraftKingsMarkets(
+  markets: DraftKingsRawMarket[],
+  selections: DraftKingsRawSelection[],
+): Map<string, Partial<Record<NbaStatKey, StatBookMatches>>> {
+  const result = new Map<string, Partial<Record<NbaStatKey, StatBookMatches>>>();
+
+  const marketById = new Map<
+    string,
+    { eventId: string; stat: NbaStatKey }
+  >();
+  for (const m of markets) {
+    if (!m.id || !m.eventId) continue;
+    const stat = classifyDraftKingsStat(m);
+    if (!stat) continue;
+    marketById.set(m.id, { eventId: String(m.eventId), stat });
+  }
+
+  for (const sel of selections) {
+    if (!sel.id || !sel.marketId) continue;
+    const mInfo = marketById.get(sel.marketId);
+    if (!mInfo) continue;
+
+    // Prefer main point lines if tagged
+    const line = sel.points;
+    if (typeof line !== "number" || !Number.isFinite(line) || line <= 0) {
+      continue;
+    }
+
+    const dirRaw = (sel.outcomeType ?? sel.label ?? "").toLowerCase();
+    const direction: PropDirection | null =
+      dirRaw === "over" ? "over" : dirRaw === "under" ? "under" : null;
+    if (!direction) continue;
+
+    const playerName = sel.participants?.find((p) => p.name)?.name ?? "";
+    const normPlayer = normalizePlayerName(playerName);
+    if (!normPlayer) continue;
+
+    const isMain = Array.isArray(sel.tags) && sel.tags.includes("MainPointLine");
+    const byStat = result.get(normPlayer) ?? {};
+    const byDir = byStat[mInfo.stat] ?? {};
+    const existing = byDir[direction]?.draftkings;
+
+    if (!existing || isMain) {
+      byDir[direction] = {
+        ...byDir[direction],
+        draftkings: {
+          eventId: mInfo.eventId,
+          outcomeId: sel.id,
+          line,
+        },
+      };
+      byStat[mInfo.stat] = byDir;
+      result.set(normPlayer, byStat);
+    }
+  }
+
+  return result;
+}

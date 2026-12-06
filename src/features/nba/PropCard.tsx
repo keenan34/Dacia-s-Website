@@ -1,5 +1,9 @@
-import { Check, Flame, Minus, Plus, RotateCcw } from "lucide-react";
+import { Check, ExternalLink, Flame, Minus, Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
+import {
+  buildDraftKingsSlipUrl,
+  buildFanDuelSlipUrl,
+} from "./sportsbookLinks";
 import type { EvaluatedProp } from "./types";
 
 interface PropCardProps {
@@ -33,6 +37,15 @@ export function PropCard({
     .join("")
     .slice(0, 2)
     .toUpperCase();
+
+  const bookMatch = player.bookMatches?.[stat]?.[direction];
+  const fdResult = buildFanDuelSlipUrl([
+    { fanduel: bookMatch?.fanduel, line },
+  ]);
+  const dkUrl = buildDraftKingsSlipUrl([
+    { draftkings: bookMatch?.draftkings, line },
+  ]);
+  const gameStarted = (player.gameState ?? "pre") !== "pre";
 
   return (
     <article className="flex flex-col justify-between gap-4 border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong">
@@ -262,29 +275,91 @@ export function PropCard({
         </div>
       </button>
 
-      {/* Add to Slip action */}
-      <button
-        type="button"
-        onClick={() => onToggleSlip(prop)}
-        className={`flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 border px-3 py-2 font-mono text-xs font-semibold transition-colors ${
-          isInSlip
-            ? "border-accent bg-accent text-accent-text"
-            : "border-border bg-bg text-text hover:border-text"
-        }`}
-      >
-        {isInSlip ? (
-          <>
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            In Slip ({direction === "over" ? "O" : "U"}
-            {line.toFixed(1)} {stat})
-          </>
-        ) : (
-          <>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Add to Slip
-          </>
-        )}
-      </button>
+      {/* Slip + Sportsbook deep-link actions */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => onToggleSlip(prop)}
+          className={`flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 border px-3 py-2 font-mono text-xs font-semibold transition-colors ${
+            isInSlip
+              ? "border-accent bg-accent text-accent-text"
+              : "border-border bg-bg text-text hover:border-text"
+          }`}
+        >
+          {isInSlip ? (
+            <>
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              In Slip ({direction === "over" ? "O" : "U"}
+              {line.toFixed(1)} {stat})
+            </>
+          ) : (
+            <>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add to Slip
+            </>
+          )}
+        </button>
+
+        {fdResult || dkUrl ? (
+          <div className="space-y-1">
+            <div
+              className={`grid gap-2 ${
+                fdResult && dkUrl ? "grid-cols-2" : "grid-cols-1"
+              }`}
+            >
+              {fdResult ? (
+                gameStarted ? (
+                  <span
+                    aria-disabled="true"
+                    title="Game has already started"
+                    className="flex min-h-[34px] cursor-not-allowed items-center justify-center gap-1 border border-border bg-bg px-2.5 py-1.5 font-mono text-[11px] font-semibold text-muted"
+                  >
+                    Open in FanDuel
+                  </span>
+                ) : (
+                  <a
+                    href={fdResult.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-[34px] items-center justify-center gap-1 border border-[#1493ff] bg-[#1493ff] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    Open in FanDuel
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )
+              ) : null}
+
+              {dkUrl ? (
+                gameStarted ? (
+                  <span
+                    aria-disabled="true"
+                    title="Game has already started"
+                    className="flex min-h-[34px] cursor-not-allowed items-center justify-center gap-1 border border-border bg-bg px-2.5 py-1.5 font-mono text-[11px] font-semibold text-muted"
+                  >
+                    Open in DraftKings
+                  </span>
+                ) : (
+                  <a
+                    href={dkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-[34px] items-center justify-center gap-1 border border-[#53d337] bg-[#53d337] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-bg transition-opacity hover:opacity-90"
+                  >
+                    Open in DraftKings
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )
+              ) : null}
+            </div>
+
+            {fdResult?.hasStateOnlyLeg && !gameStarted ? (
+              <p className="font-mono text-[10px] text-muted">
+                FanDuel link uses a state-specific ID (works only in that state)
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }

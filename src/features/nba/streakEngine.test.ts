@@ -44,6 +44,7 @@ const hotPlayer: NbaPlayerSlateData = {
   teamAbbr: "NYK",
   teamLogo: "https://a.espncdn.com/i/teamlogos/nba/500/ny.png",
   gameId: "game-1",
+  gameState: "pre",
   opponentAbbr: "BOS",
   opponentLogo: "https://a.espncdn.com/i/teamlogos/nba/500/bos.png",
   isHome: false,

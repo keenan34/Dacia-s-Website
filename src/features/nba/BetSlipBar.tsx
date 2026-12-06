@@ -9,7 +9,11 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import type { BookDeepLink, SlipLeg } from "./types";
+import {
+  buildDraftKingsSlipUrl,
+  buildFanDuelSlipUrl,
+} from "./sportsbookLinks";
+import type { SlipLeg } from "./types";
 
 interface BetSlipBarProps {
   legs: SlipLeg[];
@@ -17,128 +21,9 @@ interface BetSlipBarProps {
   onClearSlip: () => void;
 }
 
-const DK_NBA_URL = "https://sportsbook.draftkings.com/leagues/basketball/nba";
-const FD_NBA_URL = "https://sportsbook.fanduel.com/navigation/nba";
-
-function extractFanDuelPair(
-  link?: BookDeepLink,
-): { marketId: string; selectionId: string } | null {
-  if (!link) return null;
-  if (link.url) {
-    try {
-      const u = new URL(link.url);
-      const m =
-        u.searchParams.get("marketId") ??
-        u.searchParams.get("marketId[0]") ??
-        u.searchParams.get("marketId0");
-      const s =
-        u.searchParams.get("selectionId") ??
-        u.searchParams.get("selectionId[0]") ??
-        u.searchParams.get("selectionId0");
-      if (m && s) return { marketId: m, selectionId: s };
-    } catch {
-      // ignore invalid URL
-    }
-  }
-  if (link.marketSid && link.sid) {
-    return { marketId: link.marketSid, selectionId: link.sid };
-  }
-  return null;
-}
-
-function extractDraftKingsOutcomes(link?: BookDeepLink): string[] {
-  if (!link) return [];
-  if (link.url) {
-    try {
-      const u = new URL(link.url);
-      const raw =
-        u.searchParams.get("outcomes") ?? u.searchParams.get("outcome");
-      if (raw) {
-        return raw
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-      }
-    } catch {
-      // ignore invalid URL
-    }
-  }
-  if (link.sid) return [link.sid];
-  return [];
-}
-
-function buildSportsbookSlipUrl(
-  book: "draftkings" | "fanduel",
-  legs: SlipLeg[],
-): { url: string; matchedCount: number } {
-  if (book === "fanduel") {
-    const pairs = legs
-      .map((l) => extractFanDuelPair(l.bookLinks?.fanduel))
-      .filter((p): p is NonNullable<typeof p> => p !== null);
-
-    if (pairs.length > 0) {
-      const params = pairs
-        .map(
-          (p, i) =>
-            `marketId[${i}]=${encodeURIComponent(p.marketId)}&selectionId[${i}]=${encodeURIComponent(p.selectionId)}`,
-        )
-        .join("&");
-      return {
-        url: `https://sportsbook.fanduel.com/addToBetslip?${params}`,
-        matchedCount: pairs.length,
-      };
-    }
-
-    // Fallback to direct single-leg URL if present
-    const singleUrl = legs.length === 1 ? legs[0].bookLinks?.fanduel?.url : undefined;
-    if (singleUrl) return { url: singleUrl, matchedCount: 1 };
-    return { url: FD_NBA_URL, matchedCount: 0 };
-  }
-
-  // DraftKings
-  const outcomes: string[] = [];
-  let firstDkUrl: string | undefined;
-  let matchedCount = 0;
-
-  for (const leg of legs) {
-    const dk = leg.bookLinks?.draftkings;
-    if (!dk) continue;
-    if (!firstDkUrl && dk.url) firstDkUrl = dk.url;
-    const ids = extractDraftKingsOutcomes(dk);
-    if (ids.length > 0) {
-      outcomes.push(...ids);
-      matchedCount += 1;
-    }
-  }
-
-  if (legs.length === 1 && firstDkUrl) {
-    return { url: firstDkUrl, matchedCount: 1 };
-  }
-
-  if (outcomes.length > 0) {
-    if (firstDkUrl) {
-      try {
-        const u = new URL(firstDkUrl);
-        u.searchParams.set("outcomes", outcomes.join(","));
-        return { url: u.toString(), matchedCount };
-      } catch {
-        // fall through
-      }
-    }
-    return {
-      url: `${DK_NBA_URL}?outcomes=${encodeURIComponent(outcomes.join(","))}`,
-      matchedCount,
-    };
-  }
-
-  return { url: DK_NBA_URL, matchedCount: 0 };
-}
-
 function formatSlipText(legs: SlipLeg[]): string {
   const header =
-    legs.length === 1
-      ? "NBA Prop Pick"
-      : `NBA ${legs.length}-Leg Parlay`;
+    legs.length === 1 ? "NBA Prop Pick" : `NBA ${legs.length}-Leg Parlay`;
   const lines = legs.map((leg) => {
     const dir = leg.direction === "over" ? "O" : "U";
     return `• ${leg.playerName} (${leg.teamAbbr}) ${dir}${leg.line.toFixed(1)} ${leg.stat} [${leg.l5Hits}/${leg.l5Total} L5]`;
@@ -156,25 +41,24 @@ export function BetSlipBar({
 
   if (legs.length === 0) return null;
 
-  async function copySlipToClipboard(label: string) {
+  const anyGameStarted = legs.some((l) => l.gameState !== "pre");
+
+  // Only build a book's deep link when EVERY leg in the slip is matched (never half-matched)
+  const fdResult = buildFanDuelSlipUrl(
+    legs.map((l) => ({ fanduel: l.bookMatches?.fanduel, line: l.line })),
+  );
+  const dkUrl = buildDraftKingsSlipUrl(
+    legs.map((l) => ({ draftkings: l.bookMatches?.draftkings, line: l.line })),
+  );
+
+  async function copySlipToClipboard() {
     try {
       await navigator.clipboard.writeText(formatSlipText(legs));
-      setCopiedMsg(label);
+      setCopiedMsg("Slip copied to clipboard");
       window.setTimeout(() => setCopiedMsg(null), 2200);
     } catch {
-      // Ignore clipboard failures on non-HTTPS contexts
+      // Ignore clipboard failures
     }
-  }
-
-  function openSportsbook(book: "draftkings" | "fanduel") {
-    const { url, matchedCount } = buildSportsbookSlipUrl(book, legs);
-    const bookName = book === "draftkings" ? "DraftKings" : "FanDuel";
-    const status =
-      matchedCount > 0
-        ? `Adding ${matchedCount}/${legs.length} leg${matchedCount === 1 ? "" : "s"} to ${bookName}`
-        : `Slip copied — opening ${bookName}`;
-    void copySlipToClipboard(status);
-    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   const previewSummary = legs
@@ -204,6 +88,7 @@ export function BetSlipBar({
                     {legs.length === 1
                       ? "1 Straight Pick"
                       : `${legs.length}-Leg Parlay Slip`}
+                    {anyGameStarted ? " · A game in this slip has started" : ""}
                   </span>
                   <button
                     type="button"
@@ -216,41 +101,53 @@ export function BetSlipBar({
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {legs.map((leg) => (
-                    <div
-                      key={leg.id}
-                      className="flex items-center justify-between gap-3 border border-border bg-surface px-3 py-2"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <img
-                          src={leg.headshot}
-                          alt={leg.playerName}
-                          className="h-9 w-11 shrink-0 border border-border bg-bg object-contain object-bottom"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-text">
-                            {leg.playerName}
-                          </p>
-                          <p className="font-mono text-xs text-accent">
-                            {leg.direction === "over" ? "OVER" : "UNDER"}{" "}
-                            {leg.line.toFixed(1)} {leg.stat}
-                          </p>
-                          <p className="font-mono text-[10px] text-muted">
-                            {leg.teamAbbr} {leg.isHome ? "vs" : "@"}{" "}
-                            {leg.opponentAbbr} · {leg.l5Hits}/{leg.l5Total} L5
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${leg.playerName} ${leg.stat}`}
-                        onClick={() => onRemoveLeg(leg.id)}
-                        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                  {legs.map((leg) => {
+                    const hasFd =
+                      leg.bookMatches?.fanduel &&
+                      Math.abs(leg.bookMatches.fanduel.line - leg.line) <= 0.001;
+                    const hasDk =
+                      leg.bookMatches?.draftkings &&
+                      Math.abs(leg.bookMatches.draftkings.line - leg.line) <= 0.001;
+
+                    return (
+                      <div
+                        key={leg.id}
+                        className="flex items-center justify-between gap-3 border border-border bg-surface px-3 py-2"
                       >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <img
+                            src={leg.headshot}
+                            alt={leg.playerName}
+                            className="h-9 w-11 shrink-0 border border-border bg-bg object-contain object-bottom"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-text">
+                              {leg.playerName}
+                            </p>
+                            <p className="font-mono text-xs text-accent">
+                              {leg.direction === "over" ? "OVER" : "UNDER"}{" "}
+                              {leg.line.toFixed(1)} {leg.stat}
+                            </p>
+                            <p className="font-mono text-[10px] text-muted">
+                              {leg.teamAbbr} {leg.isHome ? "vs" : "@"}{" "}
+                              {leg.opponentAbbr} · {leg.l5Hits}/{leg.l5Total} L5
+                              {hasFd ? " · FD" : ""}
+                              {hasDk ? " · DK" : ""}
+                              {leg.gameState !== "pre" ? " · Started" : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${leg.playerName} ${leg.stat}`}
+                          onClick={() => onRemoveLeg(leg.id)}
+                          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </motion.div>
@@ -275,7 +172,13 @@ export function BetSlipBar({
                   : ""}
               </p>
               <p className="font-mono text-[10px] text-muted">
-                {expanded ? "Hide slip legs" : "Tap to view or edit slip"}
+                {anyGameStarted
+                  ? "Game started — sportsbook links locked"
+                  : fdResult?.hasStateOnlyLeg
+                    ? "FanDuel link uses a state-specific ID (works only in that state)"
+                    : expanded
+                      ? "Hide slip legs"
+                      : "Tap to view or edit slip"}
               </p>
             </div>
             {expanded ? (
@@ -294,7 +197,7 @@ export function BetSlipBar({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void copySlipToClipboard("Slip copied to clipboard")}
+              onClick={() => void copySlipToClipboard()}
               className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-border bg-bg px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-text"
             >
               {copiedMsg ? (
@@ -305,23 +208,50 @@ export function BetSlipBar({
               Copy
             </button>
 
-            <button
-              type="button"
-              onClick={() => openSportsbook("draftkings")}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-[#53d337] bg-[#53d337] px-3.5 py-1.5 font-mono text-xs font-semibold text-bg transition-opacity hover:opacity-90"
-            >
-              DraftKings
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            {/* Real <a href> links for DraftKings & FanDuel (no window.open after await; iOS Safari friendly) */}
+            {dkUrl ? (
+              anyGameStarted ? (
+                <span
+                  aria-disabled="true"
+                  title="A game in your slip has already started"
+                  className="inline-flex min-h-[38px] cursor-not-allowed items-center gap-1.5 border border-border bg-bg px-3.5 py-1.5 font-mono text-xs font-semibold text-muted"
+                >
+                  Open in DraftKings
+                </span>
+              ) : (
+                <a
+                  href={dkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#53d337] bg-[#53d337] px-3.5 py-1.5 font-mono text-xs font-semibold text-bg transition-opacity hover:opacity-90"
+                >
+                  Open in DraftKings
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )
+            ) : null}
 
-            <button
-              type="button"
-              onClick={() => openSportsbook("fanduel")}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-[#1493ff] bg-[#1493ff] px-3.5 py-1.5 font-mono text-xs font-semibold text-white transition-opacity hover:opacity-90"
-            >
-              FanDuel
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            {fdResult ? (
+              anyGameStarted ? (
+                <span
+                  aria-disabled="true"
+                  title="A game in your slip has already started"
+                  className="inline-flex min-h-[38px] cursor-not-allowed items-center gap-1.5 border border-border bg-bg px-3.5 py-1.5 font-mono text-xs font-semibold text-muted"
+                >
+                  Open in FanDuel
+                </span>
+              ) : (
+                <a
+                  href={fdResult.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#1493ff] bg-[#1493ff] px-3.5 py-1.5 font-mono text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                >
+                  Open in FanDuel
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )
+            ) : null}
           </div>
         </div>
       </div>

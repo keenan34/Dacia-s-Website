@@ -444,6 +444,284 @@ async function fetchTheOddsApiLines(
   return map;
 }
 
+interface FanDuelLegMatch {
+  marketId: string;
+  selectionId: string;
+  line: number;
+  isStateOnly: boolean;
+}
+
+interface DraftKingsLegMatch {
+  eventId: string;
+  outcomeId: string;
+  line: number;
+}
+
+interface BookLegMatches {
+  fanduel?: FanDuelLegMatch;
+  draftkings?: DraftKingsLegMatch;
+}
+
+type StatBookMatches = {
+  over?: BookLegMatches;
+  under?: BookLegMatches;
+};
+
+interface FanDuelRawMarket {
+  marketId?: string;
+  marketName?: string;
+  marketType?: string;
+  eventId?: number | string;
+  associatedMarkets?: Array<{ externalMarketId?: string }>;
+  runners?: Array<{
+    selectionId?: number | string;
+    runnerName?: string;
+    handicap?: number;
+  }>;
+}
+
+const FD_MARKET_ID_RE = /^\d+\.\d+$/;
+const FD_SELECTION_ID_RE = /^\d+$/;
+const FD_APP_KEY = "FhMFpcPWXMeyZxOx";
+
+function classifyFanDuelStat(market: FanDuelRawMarket): BookStatKey | null {
+  const name = market.marketName ?? "";
+  const type = market.marketType ?? "";
+  if (/1st|2nd|3rd|4th|quarter|qtr|half|alt/i.test(name)) return null;
+  if (/QUARTER|HALF|ALT/i.test(type)) return null;
+
+  if (/_TOTAL_POINTS_\+_REB_\+_AST$/i.test(type) || /-\s*Pts \+ Reb \+ Ast$/i.test(name)) {
+    return "PRA";
+  }
+  if (/_TOTAL_POINTS$/i.test(type) || /-\s*Points$/i.test(name)) return "PTS";
+  if (/_TOTAL_REBOUNDS$/i.test(type) || /-\s*Rebounds$/i.test(name)) return "REB";
+  if (/_TOTAL_ASSISTS$/i.test(type) || /-\s*Assists$/i.test(name)) return "AST";
+  if (
+    /_TOTAL_MADE_3_POINT_FIELD_GOALS$/i.test(type) ||
+    /-\s*Made Threes$/i.test(name)
+  ) {
+    return "3PM";
+  }
+  if (/_TOTAL_STEALS_\+_BLOCKS$/i.test(type) || /-\s*Steals \+ Blocks$/i.test(name)) {
+    return "STL+BLK";
+  }
+  if (/_TOTAL_STEALS$/i.test(type) || /-\s*Steals$/i.test(name)) return "STL";
+  if (/_TOTAL_BLOCKS$/i.test(type) || /-\s*Blocks$/i.test(name)) return "BLK";
+  return null;
+}
+
+function resolveFanDuelMarketId(market: FanDuelRawMarket): {
+  marketId: string;
+  isStateOnly: boolean;
+} | null {
+  const shared = (market.associatedMarkets ?? [])
+    .map((a) => String(a.externalMarketId ?? ""))
+    .find((id) => id.startsWith("42.") && FD_MARKET_ID_RE.test(id));
+  if (shared) return { marketId: shared, isStateOnly: false };
+
+  const rawId = String(market.marketId ?? "");
+  if (FD_MARKET_ID_RE.test(rawId)) {
+    return { marketId: rawId, isStateOnly: !rawId.startsWith("42.") };
+  }
+  return null;
+}
+
+function extractFanDuelEventIdFromUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  const m = url.match(/-(\d{6,12})(?:$|[/?#])/);
+  return m ? m[1] : null;
+}
+
+async function fetchFanDuelBookMatches(
+  seedEventIds: Set<string>,
+): Promise<Map<string, Partial<Record<BookStatKey, StatBookMatches>>>> {
+  const result = new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>();
+  const eventIds = new Set(seedEventIds);
+
+  // Fallback discovery via FanDuel's public NBA custom page if PropLine didn't seed event IDs
+  if (eventIds.size === 0) {
+    const cmp = await fetchJson<{
+      attachments?: { events?: Record<string, { eventId?: number | string }> };
+    }>(
+      `https://sbapi.il.sportsbook.fanduel.com/api/content-managed-page?page=CUSTOM&customPageId=nba&_ak=${FD_APP_KEY}`,
+      6000,
+    );
+    for (const ev of Object.values(cmp?.attachments?.events ?? {})) {
+      if (ev?.eventId) eventIds.add(String(ev.eventId));
+    }
+  }
+
+  const targetIds = Array.from(eventIds).slice(0, 14);
+  if (targetIds.length === 0) return result;
+
+  const tabs = [
+    "player-points",
+    "player-rebounds",
+    "player-assists",
+    "player-threes",
+    "player-combos",
+  ];
+
+  const tasks: Array<{ eventId: string; tab: string }> = [];
+  for (const eventId of targetIds) {
+    for (const tab of tabs) {
+      tasks.push({ eventId, tab });
+    }
+  }
+
+  await mapWithConcurrency(tasks, 14, async ({ eventId, tab }) => {
+    const page = await fetchJson<{
+      attachments?: { markets?: Record<string, FanDuelRawMarket> };
+    }>(
+      `https://sbapi.il.sportsbook.fanduel.com/api/event-page?eventId=${encodeURIComponent(eventId)}&_ak=${FD_APP_KEY}&tab=${tab}`,
+      6000,
+    );
+
+    for (const market of Object.values(page?.attachments?.markets ?? {})) {
+      const stat = classifyFanDuelStat(market);
+      if (!stat) continue;
+
+      const resolved = resolveFanDuelMarketId(market);
+      if (!resolved) continue;
+
+      const runners = market.runners ?? [];
+      if (runners.length !== 2) continue;
+
+      for (const runner of runners) {
+        const rName = runner.runnerName ?? "";
+        const selId = String(runner.selectionId ?? "");
+        if (!FD_SELECTION_ID_RE.test(selId)) continue;
+
+        const dirMatch = rName.match(/^(.+?)\s+(Over|Under)(?:\s+([\d.]+))?$/i);
+        if (!dirMatch) continue;
+
+        const direction =
+          dirMatch[2].toLowerCase() === "over" ? "over" : "under";
+        const line =
+          typeof runner.handicap === "number" && Number.isFinite(runner.handicap)
+            ? runner.handicap
+            : dirMatch[3]
+              ? Number.parseFloat(dirMatch[3])
+              : Number.NaN;
+        if (!Number.isFinite(line) || line <= 0) continue;
+
+        const normPlayer = normalizeName(dirMatch[1]);
+        if (!normPlayer) continue;
+
+        const byStat = result.get(normPlayer) ?? {};
+        const byDir = byStat[stat] ?? {};
+        const existing = byDir[direction]?.fanduel;
+
+        if (!existing || (existing.isStateOnly && !resolved.isStateOnly)) {
+          byDir[direction] = {
+            ...byDir[direction],
+            fanduel: {
+              marketId: resolved.marketId,
+              selectionId: selId,
+              line,
+              isStateOnly: resolved.isStateOnly,
+            },
+          };
+          byStat[stat] = byDir;
+          result.set(normPlayer, byStat);
+        }
+      }
+    }
+  });
+
+  return result;
+}
+
+const DK_SUBCAT_TO_STAT: Record<string, BookStatKey> = {
+  "12488": "PTS",
+  "12492": "REB",
+  "12495": "AST",
+  "12497": "3PM",
+  "5001": "PRA",
+};
+
+async function fetchDraftKingsBookMatches(): Promise<
+  Map<string, Partial<Record<BookStatKey, StatBookMatches>>>
+> {
+  const result = new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>();
+
+  const url =
+    "https://sportsbook-nash.draftkings.com/sites/US-IL-SB/api/sportscontent/controldata/league/leagueSubcategory/v1/markets" +
+    "?isBatchable=false&templateVars=42648" +
+    "&eventsQuery=%24filter%3DleagueId%20eq%20%2742648%27" +
+    "&marketsQuery=%24filter%3DclientMetadata%2FsubCategoryId%20in%20%28%2712488%27%2C%2712492%27%2C%2712495%27%2C%2712497%27%2C%275001%27%29" +
+    "&include=Events&entity=events";
+
+  const payload = await fetchJson<{
+    markets?: Array<{
+      id?: string;
+      eventId?: string;
+      name?: string;
+      subcategoryId?: string | number;
+      marketType?: { name?: string };
+    }>;
+    selections?: Array<{
+      id?: string;
+      marketId?: string;
+      label?: string;
+      outcomeType?: string;
+      points?: number;
+      tags?: string[];
+      participants?: Array<{ name?: string; type?: string }>;
+    }>;
+  }>(url, 7000);
+
+  if (!payload?.markets?.length || !payload?.selections?.length) return result;
+
+  const marketById = new Map<string, { eventId: string; stat: BookStatKey }>();
+  for (const m of payload.markets) {
+    if (!m.id || !m.eventId) continue;
+    const stat = DK_SUBCAT_TO_STAT[String(m.subcategoryId ?? "")];
+    if (!stat) continue;
+    marketById.set(m.id, { eventId: String(m.eventId), stat });
+  }
+
+  for (const sel of payload.selections) {
+    if (!sel.id || !sel.marketId) continue;
+    const mInfo = marketById.get(sel.marketId);
+    if (!mInfo) continue;
+
+    const line = sel.points;
+    if (typeof line !== "number" || !Number.isFinite(line) || line <= 0) {
+      continue;
+    }
+
+    const dirRaw = (sel.outcomeType ?? sel.label ?? "").toLowerCase();
+    const direction =
+      dirRaw === "over" ? "over" : dirRaw === "under" ? "under" : null;
+    if (!direction) continue;
+
+    const playerName = sel.participants?.find((p) => p.name)?.name ?? "";
+    const normPlayer = normalizeName(playerName);
+    if (!normPlayer) continue;
+
+    const isMain = Array.isArray(sel.tags) && sel.tags.includes("MainPointLine");
+    const byStat = result.get(normPlayer) ?? {};
+    const byDir = byStat[mInfo.stat] ?? {};
+    const existing = byDir[direction]?.draftkings;
+
+    if (!existing || isMain) {
+      byDir[direction] = {
+        ...byDir[direction],
+        draftkings: {
+          eventId: mInfo.eventId,
+          outcomeId: sel.id,
+          line,
+        },
+      };
+      byStat[mInfo.stat] = byDir;
+      result.set(normPlayer, byStat);
+    }
+  }
+
+  return result;
+}
+
 export async function buildNbaSlatePayload(
   requestedDate?: string,
   keys?: { propLineApiKey?: string; oddsApiKey?: string },
@@ -483,6 +761,7 @@ export async function buildNbaSlatePayload(
     string,
     {
       gameId: string;
+      gameState: "pre" | "in" | "post";
       teamAbbr: string;
       teamLogo: string;
       opponentAbbr: string;
@@ -501,13 +780,14 @@ export async function buildNbaSlatePayload(
       homeComp.team.logo || teamLogoUrl(homeComp.team.abbreviation);
     const awayLogo =
       awayComp.team.logo || teamLogoUrl(awayComp.team.abbreviation);
+    const gameState: "pre" | "in" | "post" = ev.status?.type?.state ?? "pre";
 
     games.push({
       id: ev.id,
       date: ev.date,
       shortName: ev.shortName,
       statusDetail: ev.status?.type?.shortDetail ?? "",
-      state: ev.status?.type?.state ?? "pre",
+      state: gameState,
       home: {
         id: homeComp.team.id,
         abbr: homeComp.team.abbreviation,
@@ -530,6 +810,7 @@ export async function buildNbaSlatePayload(
 
     teamToGame.set(homeComp.team.id, {
       gameId: ev.id,
+      gameState,
       teamAbbr: homeComp.team.abbreviation,
       teamLogo: homeLogo,
       opponentAbbr: awayComp.team.abbreviation,
@@ -539,6 +820,7 @@ export async function buildNbaSlatePayload(
 
     teamToGame.set(awayComp.team.id, {
       gameId: ev.id,
+      gameState,
       teamAbbr: awayComp.team.abbreviation,
       teamLogo: awayLogo,
       opponentAbbr: homeComp.team.abbreviation,
@@ -563,7 +845,7 @@ export async function buildNbaSlatePayload(
     slateTeamNames.add(normalizeName(g.away.displayName));
   }
 
-  // Fetch team rosters + optional live odds in parallel
+  // Fetch team rosters + PropLine/Odds API + DraftKings markets in parallel
   const teamIds = Array.from(teamToGame.keys());
   const oddsPromise = keys?.propLineApiKey
     ? fetchPropLineOdds(keys.propLineApiKey, slateTeamNames)
@@ -571,7 +853,7 @@ export async function buildNbaSlatePayload(
       ? fetchTheOddsApiLines(keys.oddsApiKey)
       : Promise.resolve(new Map<string, PlayerOddsEntry>());
 
-  const [rosters, liveOddsMap] = await Promise.all([
+  const [rosters, liveOddsMap, dkMatchesMap] = await Promise.all([
     mapWithConcurrency(teamIds, 10, async (teamId) => {
       const data = await fetchJson<{
         athletes?: Array<{
@@ -589,7 +871,19 @@ export async function buildNbaSlatePayload(
       return { teamId, athletes: data?.athletes ?? [] };
     }),
     oddsPromise,
+    fetchDraftKingsBookMatches(),
   ]);
+
+  // Seed FanDuel event IDs from PropLine links (if present) so we fetch exact slate games
+  const fdSeedEventIds = new Set<string>();
+  for (const entry of liveOddsMap.values()) {
+    for (const statLinks of Object.values(entry.links)) {
+      const fdUrl =
+        statLinks?.over?.fanduel?.url || statLinks?.under?.fanduel?.url;
+      const eid = extractFanDuelEventIdFromUrl(fdUrl);
+      if (eid) fdSeedEventIds.add(eid);
+    }
+  }
 
   // Include all active (non-Out) roster players so alphabetical order never drops late-alphabet stars
   const candidates: Array<{
@@ -620,57 +914,108 @@ export async function buildNbaSlatePayload(
     }
   }
 
-  // Fetch L10 gamelogs concurrently
-  const rawPlayers = await mapWithConcurrency(candidates, 24, async (cand) => {
-    const gl = await fetchJson<EspnGamelogResponse>(
-      `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
-      7000,
-    );
-    const logs = extractLast10Logs(gl, date);
-    if (logs.length < 3) return null;
+  // Fetch ESPN L10 gamelogs + FanDuel event markets concurrently
+  const [rawPlayers, fdMatchesMap] = await Promise.all([
+    mapWithConcurrency(candidates, 24, async (cand) => {
+      const gl = await fetchJson<EspnGamelogResponse>(
+        `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
+        7000,
+      );
+      const logs = extractLast10Logs(gl, date);
+      if (logs.length < 3) return null;
 
-    const avgMin =
-      logs.slice(0, 5).reduce((s, g) => s + g.min, 0) /
-      Math.min(5, logs.length);
-    if (avgMin < 14) return null; // rotation players only
+      const avgMin =
+        logs.slice(0, 5).reduce((s, g) => s + g.min, 0) /
+        Math.min(5, logs.length);
+      if (avgMin < 14) return null; // rotation players only
 
-    const teamMeta = teamToGame.get(cand.teamId);
-    if (!teamMeta) return null;
+      const teamMeta = teamToGame.get(cand.teamId);
+      if (!teamMeta) return null;
 
-    const oddsEntry = liveOddsMap.get(normalizeName(cand.name));
-    const hasLinks =
-      oddsEntry && Object.keys(oddsEntry.links).length > 0;
+      return {
+        id: cand.id,
+        name: cand.name,
+        position: cand.position,
+        jersey: cand.jersey,
+        headshot: cand.headshot,
+        teamId: cand.teamId,
+        teamAbbr: teamMeta.teamAbbr,
+        teamLogo: teamMeta.teamLogo,
+        gameId: teamMeta.gameId,
+        gameState: teamMeta.gameState,
+        opponentAbbr: teamMeta.opponentAbbr,
+        opponentLogo: teamMeta.opponentLogo,
+        isHome: teamMeta.isHome,
+        injuryStatus: cand.injuryStatus,
+        avgMin: Number(avgMin.toFixed(1)),
+        logs,
+      };
+    }),
+    fetchFanDuelBookMatches(fdSeedEventIds),
+  ]);
 
-    return {
-      id: cand.id,
-      name: cand.name,
-      position: cand.position,
-      jersey: cand.jersey,
-      headshot: cand.headshot,
-      teamId: cand.teamId,
-      teamAbbr: teamMeta.teamAbbr,
-      teamLogo: teamMeta.teamLogo,
-      gameId: teamMeta.gameId,
-      opponentAbbr: teamMeta.opponentAbbr,
-      opponentLogo: teamMeta.opponentLogo,
-      isHome: teamMeta.isHome,
-      injuryStatus: cand.injuryStatus,
-      avgMin: Number(avgMin.toFixed(1)),
-      logs,
-      ...(oddsEntry ? { bookLines: oddsEntry.lines } : {}),
-      ...(hasLinks ? { bookLinks: oddsEntry.links } : {}),
-    };
-  });
+  // Attach live bookLines + FanDuel/DraftKings deep-link matches to each player
+  let anyLiveBookLines = liveOddsMap.size > 0;
+  const players = rawPlayers
+    .filter((p): p is NonNullable<typeof p> => p !== null)
+    .map((p) => {
+      const norm = normalizeName(p.name);
+      const oddsEntry = liveOddsMap.get(norm);
+      const fdStats = fdMatchesMap.get(norm);
+      const dkStats = dkMatchesMap.get(norm);
 
-  const players = rawPlayers.filter(
-    (p): p is NonNullable<typeof p> => p !== null,
-  );
+      const bookLines: Partial<Record<BookStatKey, number>> = {
+        ...(oddsEntry?.lines ?? {}),
+      };
+      const bookMatches: Partial<Record<BookStatKey, StatBookMatches>> = {};
+
+      const allStats = new Set<BookStatKey>([
+        ...(Object.keys(fdStats ?? {}) as BookStatKey[]),
+        ...(Object.keys(dkStats ?? {}) as BookStatKey[]),
+      ]);
+
+      for (const st of allStats) {
+        const fd = fdStats?.[st];
+        const dk = dkStats?.[st];
+        bookMatches[st] = {
+          over: {
+            ...(fd?.over?.fanduel ? { fanduel: fd.over.fanduel } : {}),
+            ...(dk?.over?.draftkings ? { draftkings: dk.over.draftkings } : {}),
+          },
+          under: {
+            ...(fd?.under?.fanduel ? { fanduel: fd.under.fanduel } : {}),
+            ...(dk?.under?.draftkings
+              ? { draftkings: dk.under.draftkings }
+              : {}),
+          },
+        };
+
+        // Backfill live line from DraftKings / FanDuel if PropLine didn't have it
+        if (bookLines[st] === undefined) {
+          const line =
+            dk?.over?.draftkings?.line ?? fd?.over?.fanduel?.line;
+          if (typeof line === "number") {
+            bookLines[st] = line;
+            anyLiveBookLines = true;
+          }
+        }
+      }
+
+      const hasLines = Object.keys(bookLines).length > 0;
+      const hasMatches = Object.keys(bookMatches).length > 0;
+
+      return {
+        ...p,
+        ...(hasLines ? { bookLines } : {}),
+        ...(hasMatches ? { bookMatches } : {}),
+      };
+    });
 
   return {
     date,
     games,
     players,
-    oddsSource: liveOddsMap.size > 0 ? ("live" as const) : ("baseline" as const),
+    oddsSource: anyLiveBookLines ? ("live" as const) : ("baseline" as const),
     fetchedAt: new Date().toISOString(),
   };
 }

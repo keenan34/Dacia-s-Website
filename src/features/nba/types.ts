@@ -1,3 +1,5 @@
+import type { BookLegMatches, StatBookMatches } from "./sportsbookLinks";
+
 export type NbaStatKey =
   | "PTS"
   | "REB"
@@ -59,17 +61,6 @@ export interface NbaGameSummary {
   away: NbaTeamInfo;
 }
 
-export interface BookDeepLink {
-  url?: string;
-  sid?: string;
-  marketSid?: string;
-}
-
-export type StatBookLinks = {
-  over?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
-  under?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
-};
-
 export interface NbaPlayerSlateData {
   id: string;
   name: string;
@@ -80,6 +71,7 @@ export interface NbaPlayerSlateData {
   teamAbbr: string;
   teamLogo: string;
   gameId: string;
+  gameState: "pre" | "in" | "post";
   opponentAbbr: string;
   opponentLogo: string;
   isHome: boolean;
@@ -87,7 +79,7 @@ export interface NbaPlayerSlateData {
   avgMin: number;
   logs: PlayerGameLog[]; // newest first (up to 10 games)
   bookLines?: Partial<Record<NbaStatKey, number>>;
-  bookLinks?: Partial<Record<NbaStatKey, StatBookLinks>>;
+  bookMatches?: Partial<Record<NbaStatKey, StatBookMatches>>;
 }
 
 export interface SlipLeg {
@@ -100,13 +92,14 @@ export interface SlipLeg {
   opponentAbbr: string;
   opponentLogo: string;
   isHome: boolean;
+  gameState: "pre" | "in" | "post";
   stat: NbaStatKey;
   direction: PropDirection;
   line: number;
   l5Hits: number;
   l5Total: number;
   streak: number;
-  bookLinks?: { draftkings?: BookDeepLink; fanduel?: BookDeepLink };
+  bookMatches?: BookLegMatches;
 }
 
 export interface NbaSlateResponse {

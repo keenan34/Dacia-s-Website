@@ -246,13 +246,14 @@ export function NbaPage() {
         opponentAbbr: prop.player.opponentAbbr,
         opponentLogo: prop.player.opponentLogo,
         isHome: prop.player.isHome,
+        gameState: prop.player.gameState ?? "pre",
         stat: prop.stat,
         direction: prop.direction,
         line: prop.line,
         l5Hits: prop.l5Hits,
         l5Total: prop.l5Total,
         streak: prop.streak,
-        bookLinks: prop.player.bookLinks?.[prop.stat]?.[prop.direction],
+        bookMatches: prop.player.bookMatches?.[prop.stat]?.[prop.direction],
       };
       return [...prev, nextLeg];
     });

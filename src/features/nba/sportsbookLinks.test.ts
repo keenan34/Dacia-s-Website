@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildDraftKingsSlipUrl,
+  buildFanDuelSlipUrl,
+  parseDraftKingsMarkets,
+  parseFanDuelEventMarkets,
+  type DraftKingsRawMarket,
+  type DraftKingsRawSelection,
+  type FanDuelRawMarket,
+} from "./sportsbookLinks";
+
+// Real FanDuel market shapes captured from sbapi.il.sportsbook.fanduel.com
+const REAL_FD_MARKETS: FanDuelRawMarket[] = [
+  {
+    marketId: "717.201483720",
+    marketName: "Jabari Smith - 1st Qtr Points",
+    marketType: "PLAYER_D_1ST_QUARTER_POINTS",
+    eventId: 36394028,
+    associatedMarkets: [{ externalMarketId: "42.631606261" }],
+    runners: [
+      { selectionId: 43049093, runnerName: "Jabari Smith Over", handicap: 3.5 },
+      { selectionId: 43049094, runnerName: "Jabari Smith Under", handicap: 3.5 },
+    ],
+  },
+  {
+    marketId: "717.201380433",
+    marketName: "Devin Booker - Points",
+    marketType: "PLAYER_A_TOTAL_POINTS",
+    eventId: 36394028,
+    associatedMarkets: [{ externalMarketId: "42.631380433" }],
+    runners: [
+      { selectionId: 12257187, runnerName: "Devin Booker Over", handicap: 26.5 },
+      { selectionId: 12257188, runnerName: "Devin Booker Under", handicap: 26.5 },
+    ],
+  },
+  {
+    marketId: "717.201382409",
+    marketName: "Dillon Brooks - Pts + Reb + Ast",
+    marketType: "PLAYER_H_TOTAL_POINTS_+_REB_+_AST",
+    eventId: 36394028,
+    // State-only fallback test (no associatedMarkets)
+    runners: [
+      { selectionId: 12798648, runnerName: "Dillon Brooks Over", handicap: 21.5 },
+      { selectionId: 12798649, runnerName: "Dillon Brooks Under", handicap: 21.5 },
+    ],
+  },
+];
+
+// Real DraftKings market + selection shapes captured from sportsbook-nash.draftkings.com
+const REAL_DK_MARKETS: DraftKingsRawMarket[] = [
+  {
+    id: "395666908",
+    eventId: "35139492",
+    name: "Collin Gillespie Points O/U",
+    subcategoryId: "12488",
+    marketType: { name: "Points O/U" },
+  },
+  {
+    id: "395665144",
+    eventId: "35139492",
+    name: "Luka Doncic Points O/U",
+    subcategoryId: "12488",
+    marketType: { name: "Points O/U" },
+  },
+];
+
+const REAL_DK_SELECTIONS: DraftKingsRawSelection[] = [
+  {
+    id: "0QA395666908#2395370819_13L42648Q11964356459Q20",
+    marketId: "395666908",
+    label: "Over",
+    outcomeType: "Over",
+    points: 10.5,
+    tags: ["MainPointLine"],
+    participants: [{ name: "Collin Gillespie", type: "Player" }],
+  },
+  {
+    id: "0QA395665144#2395370999_13L42648Q11964356459Q20",
+    marketId: "395665144",
+    label: "Under",
+    outcomeType: "Under",
+    points: 31.5,
+    tags: ["MainPointLine"],
+    participants: [{ name: "Luka Doncic", type: "Player" }],
+  },
+];
+
+describe("sportsbookLinks", () => {
+  it("parses FanDuel markets, prefers 42. shared IDs, and excludes 1st Qtr markets", () => {
+    const parsed = parseFanDuelEventMarkets(REAL_FD_MARKETS);
+
+    // 1st Qtr market must be excluded
+    expect(parsed.get("jabari smith")).toBeUndefined();
+
+    // Devin Booker gets shared 42. id
+    const booker = parsed.get("devin booker")?.PTS?.over?.fanduel;
+    expect(booker).toEqual({
+      marketId: "42.631380433",
+      selectionId: "12257187",
+      line: 26.5,
+      isStateOnly: false,
+    });
+
+    // Dillon Brooks falls back to state-only 717. id flagged as isStateOnly
+    const brooks = parsed.get("dillon brooks")?.PRA?.over?.fanduel;
+    expect(brooks).toEqual({
+      marketId: "717.201382409",
+      selectionId: "12798648",
+      line: 21.5,
+      isStateOnly: true,
+    });
+  });
+
+  it("builds unencoded multi-leg FanDuel addToBetslip URL and rejects half-matched slips", () => {
+    const parsed = parseFanDuelEventMarkets(REAL_FD_MARKETS);
+    const booker = parsed.get("devin booker")?.PTS?.over?.fanduel;
+    const brooks = parsed.get("dillon brooks")?.PRA?.over?.fanduel;
+
+    const multi = buildFanDuelSlipUrl([
+      { fanduel: booker, line: 26.5 },
+      { fanduel: brooks, line: 21.5 },
+    ]);
+    expect(multi).toEqual({
+      url: "https://sportsbook.fanduel.com/addToBetslip?marketId[0]=42.631380433&selectionId[0]=12257187&marketId[1]=717.201382409&selectionId[1]=12798648",
+      hasStateOnlyLeg: true,
+    });
+
+    // Never half-match when a leg's line doesn't match or is missing
+    expect(
+      buildFanDuelSlipUrl([
+        { fanduel: booker, line: 27.5 }, // custom line mismatch
+      ]),
+    ).toBeNull();
+    expect(
+      buildFanDuelSlipUrl([
+        { fanduel: booker, line: 26.5 },
+        { fanduel: undefined, line: 10.5 },
+      ]),
+    ).toBeNull();
+  });
+
+  it("parses DraftKings selections and builds +-joined event URL with encoded # IDs", () => {
+    const parsed = parseDraftKingsMarkets(REAL_DK_MARKETS, REAL_DK_SELECTIONS);
+    const gillespie = parsed.get("collin gillespie")?.PTS?.over?.draftkings;
+    const luka = parsed.get("luka doncic")?.PTS?.under?.draftkings;
+
+    expect(gillespie?.outcomeId).toBe(
+      "0QA395666908#2395370819_13L42648Q11964356459Q20",
+    );
+
+    const url = buildDraftKingsSlipUrl([
+      { draftkings: gillespie, line: 10.5 },
+      { draftkings: luka, line: 31.5 },
+    ]);
+    expect(url).toBe(
+      "https://sportsbook.draftkings.com/event/35139492?outcomes=0QA395666908%232395370819_13L42648Q11964356459Q20+0QA395665144%232395370999_13L42648Q11964356459Q20",
+    );
+
+    // Never half-match
+    expect(
+      buildDraftKingsSlipUrl([{ draftkings: gillespie, line: 11.5 }]),
+    ).toBeNull();
+  });
+});
