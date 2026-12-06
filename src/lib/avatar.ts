@@ -18,6 +18,45 @@ export function validateAvatarFile(file: File): string | null {
   return null;
 }
 
+export function isAnimatedGif(file: File): boolean {
+  return (
+    file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif")
+  );
+}
+
+export function normalizeGiphyUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host.endsWith("giphy.com") &&
+    parsed.pathname.toLowerCase().endsWith(".gif")
+  ) {
+    return trimmed;
+  }
+
+  if (host === "giphy.com" || host === "www.giphy.com") {
+    const match = parsed.pathname.match(/\/(?:gifs|embed|media)\/(?:.*-)?([a-zA-Z0-9]+)\/?$/);
+    if (match?.[1]) {
+      return `https://i.giphy.com/media/${match[1]}/giphy.gif`;
+    }
+  }
+
+  return null;
+}
+
 function getExtension(file: File): string {
   const fromName = file.name.split(".").pop()?.toLowerCase();
   if (fromName && /^[a-z0-9]+$/.test(fromName)) return fromName;
@@ -55,14 +94,24 @@ export async function uploadUserAvatar(
 
   const versionedUrl = `${publicUrl}?v=${Date.now()}`;
 
-  const { error: updateError } = await supabase
-    .from("profiles")
-    .update({ avatar_url: versionedUrl })
-    .eq("id", userId);
+  await setUserAvatarUrl(userId, versionedUrl);
+  return versionedUrl;
+}
 
-  if (updateError) {
-    throw updateError;
+export async function setUserAvatarUrl(
+  userId: string,
+  avatarUrl: string,
+): Promise<void> {
+  if (!supabase) {
+    throw new Error("Supabase is not configured");
   }
 
-  return versionedUrl;
+  const { error } = await supabase
+    .from("profiles")
+    .update({ avatar_url: avatarUrl })
+    .eq("id", userId);
+
+  if (error) {
+    throw error;
+  }
 }

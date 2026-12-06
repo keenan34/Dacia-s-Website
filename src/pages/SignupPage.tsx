@@ -1,16 +1,24 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Upload } from "lucide-react";
+import { Sparkles, Upload } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { Link, Navigate, useNavigate } from "react-router";
+import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { BoxLogo } from "@/components/BrandMark";
 import { Button } from "@/components/Button";
+import { GiphyPickerModal } from "@/components/GiphyPickerModal";
 import { Input } from "@/components/Input";
 import { LiveClock } from "@/components/LiveClock";
 import { PageTransition } from "@/components/PageTransition";
 import { useAuth } from "@/features/auth/AuthContext";
 import { signupSchema, type SignupValues } from "@/features/auth/schemas";
-import { uploadUserAvatar, validateAvatarFile } from "@/lib/avatar";
+import {
+  isAnimatedGif,
+  setUserAvatarUrl,
+  uploadUserAvatar,
+  validateAvatarFile,
+} from "@/lib/avatar";
 
 export function SignupPage() {
   const { user, isConfigured, signUp, refreshProfile } = useAuth();
@@ -18,7 +26,11 @@ export function SignupPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [giphyUrl, setGiphyUrl] = useState<string | null>(null);
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [giphyOpen, setGiphyOpen] = useState(false);
+
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmationSent, setConfirmationSent] = useState(false);
@@ -33,14 +45,27 @@ export function SignupPage() {
 
   useEffect(() => {
     return () => {
-      if (avatarPreview) {
-        URL.revokeObjectURL(avatarPreview);
+      if (filePreviewUrl) {
+        URL.revokeObjectURL(filePreviewUrl);
       }
     };
-  }, [avatarPreview]);
+  }, [filePreviewUrl]);
 
   if (user && !isSubmitting) {
     return <Navigate to="/" replace />;
+  }
+
+  const hasAvatar = Boolean(avatarFile || giphyUrl);
+  const previewSrc = giphyUrl || filePreviewUrl;
+
+  function applyFinalFile(file: File) {
+    if (filePreviewUrl) {
+      URL.revokeObjectURL(filePreviewUrl);
+    }
+    setGiphyUrl(null);
+    setAvatarError(null);
+    setAvatarFile(file);
+    setFilePreviewUrl(URL.createObjectURL(file));
   }
 
   function handleSelectAvatar(event: ChangeEvent<HTMLInputElement>) {
@@ -54,20 +79,30 @@ export function SignupPage() {
       return;
     }
 
-    if (avatarPreview) {
-      URL.revokeObjectURL(avatarPreview);
+    if (isAnimatedGif(file)) {
+      applyFinalFile(file);
+      return;
     }
 
+    setCropFile(file);
+  }
+
+  function handleSelectGiphy(url: string) {
+    setGiphyOpen(false);
+    if (filePreviewUrl) {
+      URL.revokeObjectURL(filePreviewUrl);
+      setFilePreviewUrl(null);
+    }
+    setAvatarFile(null);
     setAvatarError(null);
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
+    setGiphyUrl(url);
   }
 
   async function onSubmit(values: SignupValues) {
     setServerError(null);
 
-    if (!avatarFile) {
-      setAvatarError("Upload a profile picture to apply.");
+    if (!avatarFile && !giphyUrl) {
+      setAvatarError("Profile picture is required.");
       return;
     }
 
@@ -89,7 +124,11 @@ export function SignupPage() {
 
     if (result.userId) {
       try {
-        await uploadUserAvatar(result.userId, avatarFile);
+        if (giphyUrl) {
+          await setUserAvatarUrl(result.userId, giphyUrl);
+        } else if (avatarFile) {
+          await uploadUserAvatar(result.userId, avatarFile);
+        }
         await refreshProfile();
       } catch (err) {
         setServerError(
@@ -149,7 +188,7 @@ export function SignupPage() {
           ) : (
             <form
               onSubmit={(event) => {
-                if (!avatarFile) {
+                if (!hasAvatar) {
                   setAvatarError("Profile picture is required.");
                 }
                 void handleSubmit(onSubmit)(event);
@@ -179,9 +218,9 @@ export function SignupPage() {
                       avatarError ? "border-danger" : "border-border-strong"
                     }`}
                   >
-                    {avatarPreview ? (
+                    {previewSrc ? (
                       <img
-                        src={avatarPreview}
+                        src={previewSrc}
                         alt="Selected profile preview"
                         className="h-full w-full object-cover"
                       />
@@ -194,18 +233,32 @@ export function SignupPage() {
                   </button>
 
                   <div className="min-w-0 flex-1 space-y-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full py-2 text-xs"
-                    >
-                      {avatarFile ? "Change photo" : "Upload photo"}
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-2 py-2 text-xs"
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Upload</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setGiphyOpen(true)}
+                        className="px-2 py-2 text-xs"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>GIPHY</span>
+                      </Button>
+                    </div>
                     <p className="truncate text-xs text-muted">
-                      {avatarFile
-                        ? avatarFile.name
-                        : "Square JPG, PNG, WebP, or GIF (max 10 MB)"}
+                      {giphyUrl
+                        ? "GIPHY GIF selected"
+                        : avatarFile
+                          ? avatarFile.name
+                          : "Square JPG, PNG, WebP, or GIF (max 10 MB)"}
                     </p>
                   </div>
                 </div>
@@ -276,6 +329,28 @@ export function SignupPage() {
           </Link>
         </div>
       </PageTransition>
+
+      <AnimatePresence>
+        {cropFile ? (
+          <AvatarCropModal
+            file={cropFile}
+            onCancel={() => setCropFile(null)}
+            onConfirm={(croppedFile) => {
+              setCropFile(null);
+              applyFinalFile(croppedFile);
+            }}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {giphyOpen ? (
+          <GiphyPickerModal
+            onCancel={() => setGiphyOpen(false)}
+            onSelect={handleSelectGiphy}
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

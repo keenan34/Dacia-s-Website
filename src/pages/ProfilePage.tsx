@@ -1,10 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Upload } from "lucide-react";
+import { Sparkles, Upload } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { Avatar } from "@/components/Avatar";
+import { AvatarCropModal } from "@/components/AvatarCropModal";
 import { Button } from "@/components/Button";
+import { GiphyPickerModal } from "@/components/GiphyPickerModal";
 import { Input } from "@/components/Input";
 import { PageTransition } from "@/components/PageTransition";
 import { ADMIN_PROFILES_QUERY_KEY } from "@/features/admin/api";
@@ -16,7 +19,12 @@ import {
   type ProfileValues,
 } from "@/features/auth/schemas";
 import { MEMBERS_QUERY_KEY } from "@/features/members/api";
-import { uploadUserAvatar, validateAvatarFile } from "@/lib/avatar";
+import {
+  isAnimatedGif,
+  setUserAvatarUrl,
+  uploadUserAvatar,
+  validateAvatarFile,
+} from "@/lib/avatar";
 import { supabase } from "@/lib/supabase";
 import type { SocialLinks } from "@/lib/types";
 
@@ -26,6 +34,8 @@ export function ProfilePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [giphyOpen, setGiphyOpen] = useState(false);
   const [avatarMessage, setAvatarMessage] = useState<{
     type: "ok" | "error";
     text: string;
@@ -77,20 +87,10 @@ export function ProfilePage() {
 
   const bioValue = profileForm.watch("bio") ?? "";
 
-  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file || !user || !supabase) return;
-
-    setAvatarMessage(null);
-
-    const validationError = validateAvatarFile(file);
-    if (validationError) {
-      setAvatarMessage({ type: "error", text: validationError });
-      return;
-    }
-
+  async function uploadFinalFile(file: File) {
+    if (!user || !supabase) return;
     setAvatarBusy(true);
+    setAvatarMessage(null);
     try {
       await uploadUserAvatar(user.id, file);
       await refreshProfile();
@@ -104,6 +104,52 @@ export function ProfilePage() {
           err instanceof Error
             ? err.message
             : "Could not upload profile picture.",
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !user || !supabase) return;
+
+    setAvatarMessage(null);
+
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      setAvatarMessage({ type: "error", text: validationError });
+      return;
+    }
+
+    if (isAnimatedGif(file)) {
+      void uploadFinalFile(file);
+      return;
+    }
+
+    setCropFile(file);
+  }
+
+  async function handleSelectGiphy(gifUrl: string) {
+    setGiphyOpen(false);
+    if (!user || !supabase) return;
+
+    setAvatarBusy(true);
+    setAvatarMessage(null);
+    try {
+      await setUserAvatarUrl(user.id, gifUrl);
+      await refreshProfile();
+      void queryClient.invalidateQueries({ queryKey: ADMIN_PROFILES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
+      setAvatarMessage({ type: "ok", text: "GIPHY profile picture saved." });
+    } catch (err) {
+      setAvatarMessage({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not save GIPHY profile picture.",
       });
     } finally {
       setAvatarBusy(false);
@@ -191,7 +237,7 @@ export function ProfilePage() {
               ref={fileInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={(event) => void handleAvatarChange(event)}
+              onChange={handleAvatarChange}
               className="hidden"
             />
 
@@ -205,8 +251,19 @@ export function ProfilePage() {
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  {profile?.avatar_url ? "Change photo" : "Upload photo"}
+                  {profile?.avatar_url ? "Upload & crop" : "Upload photo"}
                 </span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={avatarBusy}
+                onClick={() => setGiphyOpen(true)}
+                className="w-full sm:w-auto"
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <span>Pick from GIPHY</span>
               </Button>
             </div>
 
@@ -397,6 +454,28 @@ export function ProfilePage() {
           </Button>
         </form>
       </section>
+
+      <AnimatePresence>
+        {cropFile ? (
+          <AvatarCropModal
+            file={cropFile}
+            onCancel={() => setCropFile(null)}
+            onConfirm={(croppedFile) => {
+              setCropFile(null);
+              void uploadFinalFile(croppedFile);
+            }}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {giphyOpen ? (
+          <GiphyPickerModal
+            onCancel={() => setGiphyOpen(false)}
+            onSelect={(gifUrl) => void handleSelectGiphy(gifUrl)}
+          />
+        ) : null}
+      </AnimatePresence>
     </PageTransition>
   );
 }
