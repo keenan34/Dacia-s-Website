@@ -268,7 +268,10 @@ export function PropCard({
             ) : null}
 
             {player.injuryStatus ? (
-              <p className="font-mono text-[11px] text-[#eab308]">
+              <p
+                title={player.injuryNote || player.injuryStatus}
+                className="font-mono text-[11px] text-[#eab308]"
+              >
                 {player.injuryStatus}
               </p>
             ) : null}

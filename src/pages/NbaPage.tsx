@@ -968,15 +968,17 @@ export function NbaPage() {
                   out: activeGame.awayOut ?? [],
                   q: activeGame.awayQuestionable ?? [],
                   ret: activeGame.awayReturning ?? [],
+                  notes: activeGame.awayInjuryNotes ?? [],
                 },
                 {
                   team: activeGame.home,
                   out: activeGame.homeOut ?? [],
                   q: activeGame.homeQuestionable ?? [],
                   ret: activeGame.homeReturning ?? [],
+                  notes: activeGame.homeInjuryNotes ?? [],
                 },
               ].map((side) => (
-                <div key={side.team.id} className="space-y-1">
+                <div key={side.team.id} className="space-y-1.5">
                   <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
                     <img
                       src={side.team.logo}
@@ -1002,6 +1004,21 @@ export function NbaPage() {
                     <p className="font-mono text-[11px] text-[#eab308]">
                       GTD/Q: {side.q.join(", ")}
                     </p>
+                  ) : null}
+                  {side.notes.length > 0 ? (
+                    <div className="space-y-1 border-t border-border pt-1.5">
+                      {side.notes.slice(0, 4).map((n) => (
+                        <p
+                          key={`${side.team.id}-${n.name}`}
+                          className="text-[11px] leading-snug text-muted"
+                        >
+                          <span className="font-mono font-semibold text-text">
+                            {n.name} ({n.status}):
+                          </span>{" "}
+                          {n.comment}
+                        </p>
+                      ))}
+                    </div>
                   ) : null}
                   {side.ret.length === 0 &&
                   side.out.length === 0 &&

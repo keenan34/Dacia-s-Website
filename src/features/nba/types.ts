@@ -92,6 +92,12 @@ export interface ReturningPlayerInfo {
   daysOff: number;
 }
 
+export interface InjuryNote {
+  name: string;
+  status: string;
+  comment?: string;
+}
+
 export interface NbaGameSummary {
   id: string;
   date: string;
@@ -111,6 +117,8 @@ export interface NbaGameSummary {
   awayQuestionable?: string[];
   homeReturning?: ReturningPlayerInfo[];
   awayReturning?: ReturningPlayerInfo[];
+  homeInjuryNotes?: InjuryNote[];
+  awayInjuryNotes?: InjuryNote[];
 }
 
 export interface TodayGameResult {
@@ -141,6 +149,7 @@ export interface NbaPlayerSlateData {
   opponentLogo: string;
   isHome: boolean;
   injuryStatus: string | null;
+  injuryNote?: string;
   avgMin: number;
   logs: PlayerGameLog[]; // newest first (up to 10 pre-game logs)
   h2hLogs?: PlayerGameLog[]; // season games vs tonight's opponent

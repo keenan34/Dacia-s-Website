@@ -1034,6 +1034,8 @@ export async function buildNbaSlatePayload(
     awayQuestionable?: string[];
     homeReturning?: Array<{ name: string; daysOff: number }>;
     awayReturning?: Array<{ name: string; daysOff: number }>;
+    homeInjuryNotes?: Array<{ name: string; status: string; comment?: string }>;
+    awayInjuryNotes?: Array<{ name: string; status: string; comment?: string }>;
   }> = [];
 
   const teamToGame = new Map<
@@ -1173,33 +1175,68 @@ export async function buildNbaSlatePayload(
         : Promise.resolve(new Map<string, PlayerOddsEntry>())
     : Promise.resolve(new Map<string, PlayerOddsEntry>());
 
-  const [rosters, liveOddsMap, dkMatchesMap, finalBoxScores, savedPregameLines] =
-    await Promise.all([
-      mapWithConcurrency(teamIds, 10, async (teamId) => {
-        const data = await fetchJson<{
-          athletes?: Array<{
-            id: string;
-            displayName: string;
-            jersey?: string;
-            position?: { abbreviation?: string };
-            headshot?: { href?: string };
-            injuries?: Array<{ status?: string }>;
-            experience?: { years?: number };
-          }>;
-        }>(
-          `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${teamId}/roster`,
-        );
-        return { teamId, athletes: data?.athletes ?? [] };
-      }),
-      oddsPromise,
-      hasUpcomingGames
-        ? fetchDraftKingsBookMatches()
-        : Promise.resolve(
-            new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>(),
-          ),
-      fetchFinalBoxScores(finalGameIds),
-      fetchSupabasePregameSnapshot(date),
-    ]);
+  const [
+    rosters,
+    liveOddsMap,
+    dkMatchesMap,
+    finalBoxScores,
+    savedPregameLines,
+    espnInjuriesResp,
+  ] = await Promise.all([
+    mapWithConcurrency(teamIds, 10, async (teamId) => {
+      const data = await fetchJson<{
+        athletes?: Array<{
+          id: string;
+          displayName: string;
+          jersey?: string;
+          position?: { abbreviation?: string };
+          headshot?: { href?: string };
+          injuries?: Array<{ status?: string }>;
+          experience?: { years?: number };
+        }>;
+      }>(
+        `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${teamId}/roster`,
+      );
+      return { teamId, athletes: data?.athletes ?? [] };
+    }),
+    oddsPromise,
+    hasUpcomingGames
+      ? fetchDraftKingsBookMatches()
+      : Promise.resolve(
+          new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>(),
+        ),
+    fetchFinalBoxScores(finalGameIds),
+    fetchSupabasePregameSnapshot(date),
+    fetchJson<{
+      injuries?: Array<{
+        injuries?: Array<{
+          status?: string;
+          shortComment?: string;
+          athlete?: { id?: string; displayName?: string };
+        }>;
+      }>;
+    }>("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries", 5000),
+  ]);
+
+  // Index ESPN's dedicated /injuries beat-writer blurbs by athlete ID and normalized name
+  const injuryCommentById = new Map<string, { status: string; comment: string }>();
+  const injuryCommentByName = new Map<string, { status: string; comment: string }>();
+  for (const teamGroup of espnInjuriesResp?.injuries ?? []) {
+    for (const item of teamGroup.injuries ?? []) {
+      const comment = item.shortComment?.trim() ?? "";
+      const status = item.status?.trim() ?? "";
+      if (!comment && !status) continue;
+      if (item.athlete?.id) {
+        injuryCommentById.set(String(item.athlete.id), { status, comment });
+      }
+      if (item.athlete?.displayName) {
+        injuryCommentByName.set(normalizeName(item.athlete.displayName), {
+          status,
+          comment,
+        });
+      }
+    }
+  }
 
   // Seed FanDuel event IDs from PropLine links (if present) so we fetch exact slate games
   const fdSeedEventIds = new Set<string>();
@@ -1217,9 +1254,13 @@ export async function buildNbaSlatePayload(
   for (const name of liveOddsMap.keys()) activeBookNames.add(name);
   for (const name of dkMatchesMap.keys()) activeBookNames.add(name);
 
-  // Include all active roster players (plus any ESPN-"Out" player who has live sportsbook lines today)
+  // Include all active roster players (plus any ESPN-"Out" player who has live sportsbook lines or an upgraded news blurb)
   const teamOutMap = new Map<string, string[]>();
   const teamQuestionableMap = new Map<string, string[]>();
+  const teamInjuryNotesMap = new Map<
+    string,
+    Array<{ name: string; status: string; comment?: string }>
+  >();
   const candidates: Array<{
     id: string;
     name: string;
@@ -1227,35 +1268,67 @@ export async function buildNbaSlatePayload(
     jersey: string;
     headshot: string;
     injuryStatus: string | null;
+    injuryNote?: string;
     teamId: string;
   }> = [];
 
   for (const r of rosters) {
     const outNames: string[] = [];
     const qNames: string[] = [];
+    const notes: Array<{ name: string; status: string; comment?: string }> = [];
 
     for (const a of r.athletes) {
-      const injRaw = a.injuries?.[0]?.status ?? "";
+      const feedInfo =
+        injuryCommentById.get(String(a.id)) ??
+        injuryCommentByName.get(normalizeName(a.displayName));
+      const injRaw = a.injuries?.[0]?.status ?? feedInfo?.status ?? "";
       const inj = injRaw.toLowerCase();
+      const comment = feedInfo?.comment ?? "";
       const hasLiveBookLine = activeBookNames.has(normalizeName(a.displayName));
 
-      if (inj === "out" && !hasLiveBookLine) {
+      const blurbSaysPlaying =
+        /\b(will play|expected to play|available to play|cleared to play|probable|upgraded to available)\b/i.test(
+          comment,
+        );
+      const blurbSaysQuestionable =
+        /\b(listed as questionable|upgraded to questionable|is questionable|game-time decision)\b/i.test(
+          comment,
+        );
+
+      const isStaleOutOverride =
+        inj === "out" &&
+        (hasLiveBookLine || blurbSaysPlaying || blurbSaysQuestionable);
+
+      if (inj === "out" && !isStaleOutOverride) {
         outNames.push(a.displayName);
+        if (comment) {
+          notes.push({ name: a.displayName, status: "Out", comment });
+        }
         continue;
       }
 
-      const effectiveInjury =
-        inj === "out" && hasLiveBookLine
-          ? "Questionable (Active on Books)"
-          : injRaw || null;
+      const effectiveInjury = isStaleOutOverride
+        ? blurbSaysPlaying
+          ? "Probable / Playing"
+          : hasLiveBookLine
+            ? "Questionable (Active on Books)"
+            : "Questionable"
+        : injRaw || null;
 
       if (
-        (inj === "out" && hasLiveBookLine) ||
+        isStaleOutOverride ||
         inj.includes("question") ||
         inj.includes("day-to-day") ||
         inj.includes("doubt")
       ) {
         qNames.push(a.displayName);
+        if (comment && effectiveInjury) {
+          notes.push({
+            name: a.displayName,
+            status: effectiveInjury,
+            comment,
+          });
+        }
       }
 
       candidates.push({
@@ -1265,24 +1338,30 @@ export async function buildNbaSlatePayload(
         jersey: a.jersey ?? "",
         headshot: a.headshot?.href || playerHeadshotUrl(a.id),
         injuryStatus: effectiveInjury,
+        ...(comment ? { injuryNote: comment } : {}),
         teamId: r.teamId,
       });
     }
 
     if (outNames.length > 0) teamOutMap.set(r.teamId, outNames);
     if (qNames.length > 0) teamQuestionableMap.set(r.teamId, qNames);
+    if (notes.length > 0) teamInjuryNotesMap.set(r.teamId, notes);
   }
 
-  // Attach injury lists to each game summary for By Game Injury Report
+  // Attach injury lists & beat-writer blurbs to each game summary for By Game Injury Report
   for (const g of games) {
     const hOut = teamOutMap.get(g.home.id);
     const aOut = teamOutMap.get(g.away.id);
     const hQ = teamQuestionableMap.get(g.home.id);
     const aQ = teamQuestionableMap.get(g.away.id);
+    const hNotes = teamInjuryNotesMap.get(g.home.id);
+    const aNotes = teamInjuryNotesMap.get(g.away.id);
     if (hOut?.length) g.homeOut = hOut;
     if (aOut?.length) g.awayOut = aOut;
     if (hQ?.length) g.homeQuestionable = hQ;
     if (aQ?.length) g.awayQuestionable = aQ;
+    if (hNotes?.length) g.homeInjuryNotes = hNotes;
+    if (aNotes?.length) g.awayInjuryNotes = aNotes;
   }
 
   // Fetch ESPN L10 gamelogs + FanDuel event markets (only if upcoming games exist) concurrently
@@ -1347,6 +1426,7 @@ export async function buildNbaSlatePayload(
         ...(teammatesOut?.length ? { teammatesOut } : {}),
         ...(returningDaysOff !== undefined ? { returningDaysOff } : {}),
         injuryStatus: cand.injuryStatus,
+        ...(cand.injuryNote ? { injuryNote: cand.injuryNote } : {}),
         avgMin: Number(avgMin.toFixed(1)),
         logs,
         ...(h2hLogs.length > 0 ? { h2hLogs } : {}),
