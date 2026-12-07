@@ -760,72 +760,202 @@ export function NbaPage() {
           </div>
         ) : null}
 
-        {/* Filter bar: Stat pills + Min L5 + Matchup + Sort + Search */}
-        <div className="space-y-3 border border-border bg-surface p-3.5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["ALL", ...NBA_STATS] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatFilter(st)}
-                className={`cursor-pointer border px-3 py-1.5 font-mono text-xs font-medium transition-colors ${
-                  statFilter === st
-                    ? "border-text bg-text text-bg"
-                    : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+        {/* Filter bar (hidden on Tracked tab) */}
+        {view !== "tracked" ? (
+        <div className="space-y-3 border border-border bg-surface p-3 sm:p-4">
+          {/* Row 1: Search + Stat strip */}
+          <div className="flex flex-col gap-2.5 lg:flex-row-reverse lg:items-center lg:justify-between">
+            <div className="relative w-full lg:max-w-xs">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  if (selectedPlayerId) setSelectedPlayerId(null);
+                }}
+                placeholder="Find player or team..."
+                aria-label="Find player or team"
+                className="min-h-[40px] w-full border border-border bg-bg py-1.5 pr-9 pl-9 text-base text-text placeholder:text-muted focus:border-text focus:outline-none sm:min-h-[38px] sm:text-sm"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearch("")}
+                  className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-2.5 text-muted hover:text-text"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ) : null}
 
+              {/* Quick-pick player lookup dropdown */}
+              {searchFocused && matchingPlayers.length > 0 ? (
+                <div className="absolute right-0 left-0 z-30 mt-1 border border-border-strong bg-surface">
+                  {matchingPlayers.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedPlayerId(p.id);
+                        setSearch("");
+                        setSearchFocused(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-border px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-surface-hover"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <img
+                          src={p.headshot}
+                          alt={p.name}
+                          className="h-8 w-10 shrink-0 border border-border bg-bg object-contain object-bottom"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-text">
+                            {p.name}
+                          </p>
+                          <p className="flex items-center gap-1 font-mono text-[11px] text-muted">
+                            <img
+                              src={p.teamLogo}
+                              alt={p.teamAbbr}
+                              className="h-3.5 w-3.5 object-contain"
+                            />
+                            <span>{p.teamAbbr}</span>
+                            <span>{p.isHome ? "vs" : "@"}</span>
+                            <span>{p.opponentAbbr}</span>
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-muted">
+                        {p.avgMin}m
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Single-row horizontally scrollable stat selector */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+              {(["ALL", ...NBA_STATS] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatFilter(st)}
+                  className={`h-9 shrink-0 cursor-pointer border px-3 font-mono text-xs font-medium transition-colors ${
+                    statFilter === st
+                      ? "border-text bg-text text-bg"
+                      : "border-border bg-bg text-muted hover:border-border-strong hover:text-text"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Row 2: Structured labeled control grid (clean 2x2 on mobile, 4-col on desktop) */}
+          <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3 lg:grid-cols-4">
             {view === "hot" ? (
-              <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
-                {[
-                  { val: 0, label: "All" },
-                  { val: 4, label: "4/5+" },
-                  { val: 5, label: "5/5" },
-                ].map((opt) => (
-                  <button
-                    key={opt.val}
-                    type="button"
-                    onClick={() => setMinL5Hits(opt.val)}
-                    className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                      minL5Hits === opt.val
-                        ? "border-accent bg-accent text-accent-text"
-                        : "border-border bg-bg text-muted hover:text-text"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="space-y-1">
+                <span className="block font-mono text-[10px] text-muted">
+                  L5 Hit Rate
+                </span>
+                <div className="grid grid-cols-3 border border-border bg-bg">
+                  {[
+                    { val: 0, label: "All" },
+                    { val: 4, label: "4/5+" },
+                    { val: 5, label: "5/5" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setMinL5Hits(opt.val)}
+                      className={`h-9 cursor-pointer border-r border-border font-mono text-xs transition-colors last:border-r-0 ${
+                        minL5Hits === opt.val
+                          ? "bg-accent font-semibold text-accent-text"
+                          : "text-muted hover:text-text"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : null}
 
             {defenseByTeam ? (
-              <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+              <div className="space-y-1">
+                <span className="block font-mono text-[10px] text-muted">
+                  Matchup
+                </span>
+                <div className="grid grid-cols-3 border border-border bg-bg">
+                  {(
+                    [
+                      {
+                        id: "ALL",
+                        label: "Any",
+                        tip: "Show all matchups regardless of opponent defense rank",
+                      },
+                      {
+                        id: "FAVORABLE",
+                        label: "Good+",
+                        tip:
+                          direction === "over"
+                            ? "Favorable defenses (#20–#30 softest vs position & team)"
+                            : "Tough defenses (#1–#11 stingiest vs position & team)",
+                      },
+                      {
+                        id: "SMASH",
+                        label: "Smash",
+                        tip:
+                          direction === "over"
+                            ? "Top smash spots (#25–#30 softest defenses)"
+                            : "Top Under smash spots (#1–#6 toughest defenses)",
+                      },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      title={opt.tip}
+                      onClick={() => setMatchupFilter(opt.id)}
+                      className={`h-9 cursor-pointer border-r border-border font-mono text-xs transition-colors last:border-r-0 ${
+                        matchupFilter === opt.id
+                          ? opt.id === "ALL"
+                            ? "bg-text font-semibold text-bg"
+                            : "bg-[#22c55e] font-semibold text-bg"
+                          : "text-muted hover:text-text"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-1">
+              <span className="block font-mono text-[10px] text-muted">
+                Sort By
+              </span>
+              <div className="grid grid-cols-2 border border-border bg-bg">
                 {(
                   [
                     {
-                      id: "ALL",
-                      label: "Any Matchup",
-                      tip: "Show all matchups regardless of opponent defense rank",
+                      id: "hot",
+                      label: "Hottest",
+                      tip: "Sort by Hot Score (L5/L10 hit rate + streak + matchup + nudges)",
                     },
                     {
-                      id: "FAVORABLE",
-                      label: "Good+",
-                      tip:
-                        direction === "over"
-                          ? "Favorable defenses (#20–#30 softest vs position & team)"
-                          : "Tough defenses (#1–#11 stingiest vs position & team)",
-                    },
-                    {
-                      id: "SMASH",
-                      label: "Smash",
-                      tip:
-                        direction === "over"
-                          ? "Top smash spots (#25–#30 softest defenses)"
-                          : "Top Under smash spots (#1–#6 toughest defenses)",
+                      id: "edge",
+                      label: "Best Edge",
+                      tip: "Sort by highest +X% Edge over live sportsbook odds",
                     },
                   ] as const
                 ).map((opt) => (
@@ -833,183 +963,82 @@ export function NbaPage() {
                     key={opt.id}
                     type="button"
                     title={opt.tip}
-                    onClick={() => setMatchupFilter(opt.id)}
-                    className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                      matchupFilter === opt.id
-                        ? opt.id === "ALL"
-                          ? "border-text bg-text text-bg"
-                          : "border-[#22c55e] bg-[#22c55e] text-bg font-semibold"
-                        : "border-border bg-bg text-muted hover:text-text"
+                    onClick={() => setSortBy(opt.id)}
+                    className={`h-9 cursor-pointer border-r border-border font-mono text-xs transition-colors last:border-r-0 ${
+                      sortBy === opt.id
+                        ? "bg-text font-semibold text-bg"
+                        : "text-muted hover:text-text"
                     }`}
                   >
                     {opt.label}
                   </button>
                 ))}
               </div>
-            ) : null}
+            </div>
 
-            <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
-              {(
-                [
-                  {
-                    id: "hot",
-                    label: "Hottest",
-                    tip: "Sort by Hot Score (L5/L10 hit rate + streak + matchup + nudges)",
-                  },
-                  {
-                    id: "edge",
-                    label: "Best Edge",
-                    tip: "Sort by highest +X% Edge over live sportsbook odds",
-                  },
-                ] as const
-              ).map((opt) => (
+            <div className="space-y-1">
+              <span className="block font-mono text-[10px] text-muted">
+                Safety &amp; Guide
+              </span>
+              <div className="flex gap-1.5">
                 <button
-                  key={opt.id}
                   type="button"
-                  title={opt.tip}
-                  onClick={() => setSortBy(opt.id)}
-                  className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                    sortBy === opt.id
-                      ? "border-text bg-text text-bg font-semibold"
+                  onClick={() => setHideRedFlags((prev) => !prev)}
+                  title="Hide Blowout (11+ spread), B2B, and Minutes Restriction spots"
+                  className={`h-9 flex-1 cursor-pointer border px-2 font-mono text-xs transition-colors ${
+                    hideRedFlags
+                      ? "border-[#22c55e] bg-[#22c55e] font-semibold text-bg"
                       : "border-border bg-bg text-muted hover:text-text"
                   }`}
                 >
-                  {opt.label}
+                  No Red Flags
                 </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setHideRedFlags((prev) => !prev)}
-                title="Hide Blowout (11+ spread), B2B, and Minutes Restriction spots"
-                className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                  hideRedFlags
-                    ? "border-[#22c55e] bg-[#22c55e] text-bg font-semibold"
-                    : "border-border bg-bg text-muted hover:text-text"
-                }`}
-              >
-                No Red Flags
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilterGuideOpen((prev) => !prev)}
-                aria-expanded={filterGuideOpen}
-                aria-label="Explain matchup and sort filters"
-                title="What do these filters mean?"
-                className={`flex h-8 w-8 cursor-pointer items-center justify-center border transition-colors ${
-                  filterGuideOpen
-                    ? "border-text bg-text text-bg"
-                    : "border-border bg-bg text-muted hover:text-text"
-                }`}
-              >
-                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className="relative w-full lg:max-w-xs">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={search}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                if (selectedPlayerId) setSelectedPlayerId(null);
-              }}
-              placeholder="Find player or team..."
-              aria-label="Find player or team"
-              className="min-h-[40px] w-full border border-border bg-bg py-1.5 pr-9 pl-9 text-base text-text placeholder:text-muted focus:border-text focus:outline-none sm:min-h-0 sm:text-sm"
-            />
-            {search ? (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setSearch("")}
-                className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-2.5 text-muted hover:text-text"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            ) : null}
-
-            {/* Quick-pick player lookup dropdown */}
-            {searchFocused && matchingPlayers.length > 0 ? (
-              <div className="absolute right-0 left-0 z-30 mt-1 border border-border-strong bg-surface">
-                {matchingPlayers.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setSelectedPlayerId(p.id);
-                      setSearch("");
-                      setSearchFocused(false);
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-border px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-surface-hover"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <img
-                        src={p.headshot}
-                        alt={p.name}
-                        className="h-8 w-10 shrink-0 border border-border bg-bg object-contain object-bottom"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-text">
-                          {p.name}
-                        </p>
-                        <p className="flex items-center gap-1 font-mono text-[11px] text-muted">
-                          <img
-                            src={p.teamLogo}
-                            alt={p.teamAbbr}
-                            className="h-3.5 w-3.5 object-contain"
-                          />
-                          <span>{p.teamAbbr}</span>
-                          <span>{p.isHome ? "vs" : "@"}</span>
-                          <span>{p.opponentAbbr}</span>
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] text-muted">
-                      {p.avgMin}m
-                    </span>
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setFilterGuideOpen((prev) => !prev)}
+                  aria-expanded={filterGuideOpen}
+                  aria-label="Explain matchup and sort filters"
+                  title="What do these filters mean?"
+                  className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border transition-colors ${
+                    filterGuideOpen
+                      ? "border-text bg-text text-bg"
+                      : "border-border bg-bg text-muted hover:text-text"
+                  }`}
+                >
+                  <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
-            ) : null}
+            </div>
           </div>
-        </div>
 
-        {filterGuideOpen ? (
-          <div className="grid gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <strong className="text-[#22c55e]">Good+</strong>{" "}
-              {direction === "over"
-                ? "Favorable defenses (#20–#30 softest vs position & team)."
-                : "Stingy defenses (#1–#11 toughest vs position & team)."}
+          {filterGuideOpen ? (
+            <div className="grid gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <strong className="text-[#22c55e]">Good+</strong>{" "}
+                {direction === "over"
+                  ? "Favorable defenses (#20–#30 softest vs position & team)."
+                  : "Stingy defenses (#1–#11 toughest vs position & team)."}
+              </div>
+              <div>
+                <strong className="text-[#22c55e]">Smash</strong>{" "}
+                {direction === "over"
+                  ? "Elite Over spots (#25–#30 softest defenses)."
+                  : "Elite Under spots (#1–#6 toughest defenses)."}
+              </div>
+              <div>
+                <strong className="text-text">Hottest / Best Edge</strong>{" "}
+                Hottest ranks by L5/L10 hits + streak + matchup; Best Edge ranks
+                by highest +X% Edge vs live book odds.
+              </div>
+              <div>
+                <strong className="text-text">No Red Flags</strong> Hides
+                Blowout (11+ spread), B2B (0 days rest), and Minutes Restriction
+                plays.
+              </div>
             </div>
-            <div>
-              <strong className="text-[#22c55e]">Smash</strong>{" "}
-              {direction === "over"
-                ? "Elite Over spots (#25–#30 softest defenses)."
-                : "Elite Under spots (#1–#6 toughest defenses)."}
-            </div>
-            <div>
-              <strong className="text-text">Hottest / Best Edge</strong>{" "}
-              Hottest ranks by L5/L10 hits + streak + matchup; Best Edge ranks
-              by highest +X% Edge vs live book odds.
-            </div>
-            <div>
-              <strong className="text-text">No Red Flags</strong> Hides Blowout
-              (11+ spread), B2B (0 days rest), and Minutes Restriction plays.
-            </div>
-          </div>
-        ) : null}
+          ) : null}
         </div>
+        ) : null}
 
         {/* Individual Player Spotlight Banner */}
         {selectedPlayer ? (
