@@ -943,6 +943,54 @@ function shiftYyyymmdd(yyyymmdd: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
+function detectMinutesRestriction(
+  comment: string | undefined,
+  returningDaysOff: number | undefined,
+  logs: Array<{ min: number }>,
+): string | undefined {
+  if (comment) {
+    // Extract explicit minute range/cap from beat-writer blurb (e.g. "20-24 minutes", "24-minute limit")
+    const rangeMatch = comment.match(
+      /(\d{2}\s*(?:-|to)\s*\d{2})\s*-?\s*min/i,
+    );
+    const singleCapMatch = comment.match(
+      /(?:around|roughly|about|capped at|limit of|up to)\s+(\d{2})\s*-?\s*min|(\d{2})-minute\s+(?:limit|restriction|cap)/i,
+    );
+    const hasRestrictionPhrase =
+      /\b(minutes?\s*(?:restriction|limit|cap)|limited\s+minutes?|pitch\s+count|ease\s+(?:him\s+)?back|ramp(?:ing)?\s+up|will\s+be\s+limited)\b/i.test(
+        comment,
+      );
+
+    if (rangeMatch && hasRestrictionPhrase) {
+      return `~${rangeMatch[1].replace(/\s+/g, "")}m limit`;
+    }
+    if (singleCapMatch) {
+      const cap = singleCapMatch[1] || singleCapMatch[2];
+      return `~${cap}m limit`;
+    }
+    if (hasRestrictionPhrase) {
+      return "Min restriction";
+    }
+  }
+
+  // Returning after 2+ weeks off usually carries a minutes cap
+  if (returningDaysOff !== undefined && returningDaysOff >= 14) {
+    return `Likely min cap (${returningDaysOff}d off)`;
+  }
+
+  // Active ramp-up: played <=24m last game after averaging 28+m previously with an injury tag
+  if (comment && logs.length >= 4 && logs[0].min <= 24) {
+    const priorAvg =
+      logs.slice(1, 6).reduce((s, g) => s + g.min, 0) /
+      Math.min(5, logs.length - 1);
+    if (priorAvg >= 28 && priorAvg - logs[0].min >= 8) {
+      return `Ramp-up (${logs[0].min}m last)`;
+    }
+  }
+
+  return undefined;
+}
+
 export async function buildNbaSlatePayload(
   requestedDate?: string,
   keys?: { propLineApiKey?: string; oddsApiKey?: string },
@@ -1399,6 +1447,12 @@ export async function buildNbaSlatePayload(
       const returningDaysOff =
         avgMin >= 20 && daysSinceLastGame >= 8 ? daysSinceLastGame : undefined;
 
+      const minutesRestriction = detectMinutesRestriction(
+        cand.injuryNote,
+        returningDaysOff,
+        logs,
+      );
+
       const teammatesOut = teamOutMap.get(cand.teamId);
 
       return {
@@ -1425,6 +1479,7 @@ export async function buildNbaSlatePayload(
           : {}),
         ...(teammatesOut?.length ? { teammatesOut } : {}),
         ...(returningDaysOff !== undefined ? { returningDaysOff } : {}),
+        ...(minutesRestriction ? { minutesRestriction } : {}),
         injuryStatus: cand.injuryStatus,
         ...(cand.injuryNote ? { injuryNote: cand.injuryNote } : {}),
         avgMin: Number(avgMin.toFixed(1)),

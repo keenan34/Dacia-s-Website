@@ -219,13 +219,26 @@ export function PropCard({
               </div>
             ) : null}
 
-            {player.returningDaysOff !== undefined ? (
-              <p
-                title={`Returning to the lineup after ${player.returningDaysOff} days off — watch for minutes restriction or rust`}
-                className="font-mono text-[10px] font-semibold text-[#06b6d4]"
-              >
-                RETURNING ({player.returningDaysOff}d off)
-              </p>
+            {player.returningDaysOff !== undefined ||
+            player.minutesRestriction ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {player.returningDaysOff !== undefined ? (
+                  <span
+                    title={`Returning to the lineup after ${player.returningDaysOff} days off`}
+                    className="font-mono text-[10px] font-semibold text-[#06b6d4]"
+                  >
+                    RETURNING ({player.returningDaysOff}d off)
+                  </span>
+                ) : null}
+                {player.minutesRestriction ? (
+                  <span
+                    title={player.injuryNote || player.minutesRestriction}
+                    className="border border-[#f97316] bg-bg px-1 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
+                  >
+                    {player.minutesRestriction}
+                  </span>
+                ) : null}
+              </div>
             ) : null}
 
             {player.teammatesReturning &&

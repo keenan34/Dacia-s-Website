@@ -225,7 +225,14 @@ export function evaluateProp(input: {
     defenseByTeam,
   });
 
-  // Composite Hot Score (0..100+): prioritizes consistent L5/L10 hit rate, active streak, margin, and matchup edge
+  // Small caution on Overs (nudge on Unders) when a player is on a minutes restriction
+  const minCapDelta = player.minutesRestriction
+    ? direction === "over"
+      ? -5
+      : 3
+    : 0;
+
+  // Composite Hot Score (0..100+): prioritizes consistent L5/L10 hit rate, active streak, margin, matchup, and minutes cap
   const normalizedMargin = Math.max(-5, Math.min(8, avgMarginL5)) * 1.6;
   const hotScore = Number(
     (
@@ -234,7 +241,8 @@ export function evaluateProp(input: {
       Math.min(streak, 8) * 3.5 +
       normalizedMargin +
       (heatingUp ? 3 : 0) +
-      (matchup?.scoreDelta ?? 0)
+      (matchup?.scoreDelta ?? 0) +
+      minCapDelta
     ).toFixed(1),
   );
 

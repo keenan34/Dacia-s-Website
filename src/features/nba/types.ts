@@ -158,6 +158,7 @@ export interface NbaPlayerSlateData {
   spreadAbs?: number;
   teammatesOut?: string[];
   returningDaysOff?: number;
+  minutesRestriction?: string;
   teammatesReturning?: ReturningPlayerInfo[];
   opponentReturning?: ReturningPlayerInfo[];
   bookLines?: Partial<Record<NbaStatKey, number>>;
