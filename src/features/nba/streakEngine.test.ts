@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   computeBaselineLine,
+  evaluateMatchup,
   evaluateProp,
   rankHottestProps,
 } from "./streakEngine";
-import type { NbaPlayerSlateData, PlayerGameLog } from "./types";
+import type {
+  NbaPlayerSlateData,
+  PlayerGameLog,
+  TeamDefenseProfile,
+} from "./types";
 
 function makeLog(
   idx: number,
@@ -126,5 +131,111 @@ describe("NBA streakEngine", () => {
     });
     expect(stocks.l5Hits).toBe(5);
     expect(stocks.l5Avg).toBe(2);
+  });
+
+  it("evaluates matchup DvP + Overall defense and flips polarity between Over and Under", () => {
+    const makeProfile = (
+      teamAbbr: string,
+      overallRank: number,
+      pgRank: number,
+    ): TeamDefenseProfile => {
+      const ov = { rank: overallRank, allowed: 118 };
+      const pg = { rank: pgRank, allowed: 26.5 };
+      const allStats = {
+        PTS: ov,
+        REB: ov,
+        AST: ov,
+        "3PM": ov,
+        PRA: ov,
+        STL: ov,
+        BLK: ov,
+        "STL+BLK": ov,
+      };
+      const pgStats = {
+        PTS: pg,
+        REB: pg,
+        AST: pg,
+        "3PM": pg,
+        PRA: pg,
+        STL: pg,
+        BLK: pg,
+        "STL+BLK": pg,
+      };
+      return {
+        teamAbbr,
+        games: 9,
+        overall: allStats,
+        byPosition: { G: pgStats },
+      };
+    };
+
+    const defenseByTeam: Record<string, TeamDefenseProfile> = {
+      WAS: makeProfile("WAS", 28, 29), // softest defense
+      BOS: makeProfile("BOS", 2, 3), // toughest defense
+    };
+
+    const overSmash = evaluateMatchup({
+      opponentAbbr: "WAS",
+      playerPosition: "PG",
+      stat: "PTS",
+      direction: "over",
+      defenseByTeam,
+    });
+    expect(overSmash?.grade).toBe("smash");
+    expect(overSmash?.scoreDelta).toBe(8);
+    expect(overSmash?.headline).toBe("vs #29 G PTS");
+
+    const underTough = evaluateMatchup({
+      opponentAbbr: "WAS",
+      playerPosition: "PG",
+      stat: "PTS",
+      direction: "under",
+      defenseByTeam,
+    });
+    expect(underTough?.grade).toBe("tough");
+    expect(underTough?.scoreDelta).toBe(-6);
+
+    const underSmash = evaluateMatchup({
+      opponentAbbr: "BOS",
+      playerPosition: "PG",
+      stat: "PTS",
+      direction: "under",
+      defenseByTeam,
+    });
+    expect(underSmash?.grade).toBe("smash");
+
+    // Hot Score boosts smash matchup above identical streak vs tough defense
+    const vsWas = evaluateProp({
+      player: { ...hotPlayer, opponentAbbr: "WAS" },
+      stat: "PTS",
+      direction: "over",
+      customLine: 26.5,
+      defenseByTeam,
+    });
+    const vsBos = evaluateProp({
+      player: { ...hotPlayer, opponentAbbr: "BOS" },
+      stat: "PTS",
+      direction: "over",
+      customLine: 26.5,
+      defenseByTeam,
+    });
+    expect(vsWas.hotScore).toBeGreaterThan(vsBos.hotScore);
+
+    // matchupFilter: "SMASH" keeps only smash matchups
+    const smashOnly = rankHottestProps({
+      players: [
+        { ...hotPlayer, id: "p-was", opponentAbbr: "WAS" },
+        { ...hotPlayer, id: "p-bos", opponentAbbr: "BOS" },
+      ],
+      direction: "over",
+      statFilter: "PTS",
+      gameFilter: "ALL",
+      minL5Hits: 4,
+      search: "",
+      customLines: { "p-was:PTS": 26.5, "p-bos:PTS": 26.5 },
+      defenseByTeam,
+      matchupFilter: "SMASH",
+    });
+    expect(smashOnly.map((p) => p.player.id)).toEqual(["p-was"]);
   });
 });

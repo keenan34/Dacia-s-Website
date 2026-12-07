@@ -101,6 +101,40 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
           </button>
         </div>
 
+        {/* Opponent Matchup & DvP Breakdown */}
+        {prop.matchup ? (
+          <div className="grid grid-cols-2 gap-2 border border-border bg-bg p-3 font-mono text-xs">
+            <div>
+              <span className="block text-[10px] text-muted">
+                {prop.matchup.opponentAbbr} vs{" "}
+                {prop.matchup.position ?? "Position"} ({stat})
+              </span>
+              <span
+                className={`font-semibold tabular-nums ${
+                  prop.matchup.grade === "smash" || prop.matchup.grade === "good"
+                    ? "text-[#22c55e]"
+                    : prop.matchup.grade === "tough"
+                      ? "text-[#ef4444]"
+                      : "text-text"
+                }`}
+              >
+                {prop.matchup.dvpRank
+                  ? `#${prop.matchup.dvpRank} · ${prop.matchup.dvpAllowedPer36}/36m`
+                  : "N/A"}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[10px] text-muted">
+                {prop.matchup.opponentAbbr} Team Overall ({stat})
+              </span>
+              <span className="font-semibold tabular-nums text-text">
+                #{prop.matchup.overallRank} · {prop.matchup.overallAllowed}/G
+                allowed
+              </span>
+            </div>
+          </div>
+        ) : null}
+
         {/* Mobile zero-scroll stacked game cards */}
         <div className="flex-1 space-y-2 overflow-y-auto sm:hidden">
           {player.todayResult && !player.todayResult.didNotPlay ? (() => {

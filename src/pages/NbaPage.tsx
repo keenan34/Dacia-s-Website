@@ -28,6 +28,8 @@ import { evaluateProp, rankHottestProps } from "@/features/nba/streakEngine";
 import {
   NBA_STATS,
   type EvaluatedProp,
+  type MatchupFilter,
+  type NbaDefenseResponse,
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
@@ -62,12 +64,19 @@ async function fetchNbaSlate(isoDate: string): Promise<NbaSlateResponse> {
   return (await res.json()) as NbaSlateResponse;
 }
 
+async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
+  const res = await fetch("/api/nba/defense");
+  if (!res.ok) return null;
+  return (await res.json()) as NbaDefenseResponse;
+}
+
 export function NbaPage() {
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
   const [view, setView] = useState<"hot" | "games">("hot");
   const [direction, setDirection] = useState<PropDirection>("over");
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
+  const [matchupFilter, setMatchupFilter] = useState<MatchupFilter>("ALL");
   const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -98,6 +107,7 @@ export function NbaPage() {
     direction,
     statFilter,
     minL5Hits,
+    matchupFilter,
     selectedGameId,
     selectedPlayerId,
     search,
@@ -124,6 +134,16 @@ export function NbaPage() {
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+  // Fetch 30-team Overall Defense + Position DvP rankings in parallel (cached 12h on CDN/Supabase)
+  const { data: defenseData } = useQuery({
+    queryKey: ["nba", "defense"],
+    queryFn: fetchNbaDefense,
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+
+  const defenseByTeam = defenseData?.teams;
 
   const games = data?.games ?? [];
   const rawPlayers = data?.players ?? [];
@@ -239,6 +259,7 @@ export function NbaPage() {
           stat,
           direction,
           customLine: customLines[`${selectedPlayer.id}:${stat}`],
+          defenseByTeam,
         }),
       );
     }
@@ -261,12 +282,16 @@ export function NbaPage() {
       minL5Hits: isSearching || view !== "hot" ? 0 : minL5Hits,
       search,
       customLines,
+      defenseByTeam,
+      matchupFilter: isSearching ? "ALL" : matchupFilter,
     });
   }, [
     activeGameIdForTab,
     customLines,
+    defenseByTeam,
     direction,
     games,
+    matchupFilter,
     minL5Hits,
     players,
     search,
@@ -293,11 +318,19 @@ export function NbaPage() {
           stat,
           direction,
           customLine: customLines[key],
+          defenseByTeam,
         }),
       );
     }
     return items;
-  }, [customLines, direction, lockedOrderKeys, playersById, rankedProps]);
+  }, [
+    customLines,
+    defenseByTeam,
+    direction,
+    lockedOrderKeys,
+    playersById,
+    rankedProps,
+  ]);
 
   function handleAdjustLine(key: string, nextLine: number) {
     setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
@@ -598,6 +631,33 @@ export function NbaPage() {
                     className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
                       minL5Hits === opt.val
                         ? "border-accent bg-accent text-accent-text"
+                        : "border-border bg-bg text-muted hover:text-text"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {defenseByTeam ? (
+              <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+                {(
+                  [
+                    { id: "ALL", label: "Any Matchup" },
+                    { id: "FAVORABLE", label: "Good+" },
+                    { id: "SMASH", label: "Smash" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMatchupFilter(opt.id)}
+                    className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                      matchupFilter === opt.id
+                        ? opt.id === "ALL"
+                          ? "border-text bg-text text-bg"
+                          : "border-[#22c55e] bg-[#22c55e] text-bg font-semibold"
                         : "border-border bg-bg text-muted hover:text-text"
                     }`}
                   >

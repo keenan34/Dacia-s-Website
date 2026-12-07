@@ -137,6 +137,35 @@ export function PropCard({
               </span>
             </div>
 
+            {prop.matchup ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span
+                  title={
+                    prop.matchup.dvpRank && prop.matchup.position
+                      ? `${prop.matchup.opponentAbbr} allows ${prop.matchup.dvpAllowedPer36} ${stat}/36m to ${prop.matchup.position}s (#${prop.matchup.dvpRank}) · ${prop.matchup.overallAllowed} ${stat}/G overall (#${prop.matchup.overallRank})`
+                      : `${prop.matchup.opponentAbbr} allows ${prop.matchup.overallAllowed} ${stat}/G overall (#${prop.matchup.overallRank})`
+                  }
+                  className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    prop.matchup.grade === "smash"
+                      ? "border-[#22c55e] bg-bg text-[#22c55e]"
+                      : prop.matchup.grade === "good"
+                        ? "border-border bg-bg text-[#22c55e]"
+                        : prop.matchup.grade === "tough"
+                          ? "border-[#ef4444] bg-bg text-[#ef4444]"
+                          : "border-border bg-bg text-muted"
+                  }`}
+                >
+                  {prop.matchup.headline}
+                </span>
+                {prop.matchup.dvpRank &&
+                prop.matchup.headline.startsWith("vs #") ? (
+                  <span className="font-mono text-[10px] text-muted">
+                    · #{prop.matchup.overallRank} Tm
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
             {player.injuryStatus ? (
               <p className="font-mono text-[11px] text-[#eab308]">
                 {player.injuryStatus}

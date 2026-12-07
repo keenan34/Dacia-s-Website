@@ -23,6 +23,42 @@ export const NBA_STATS: NbaStatKey[] = [
 
 export type PropDirection = "over" | "under";
 
+export type NbaPosition = "G" | "F" | "C";
+
+export type MatchupFilter = "ALL" | "FAVORABLE" | "SMASH";
+
+export interface MatchupStatRank {
+  rank: number; // 1 (toughest / lowest allowed) .. 30 (softest / highest allowed)
+  allowed: number;
+}
+
+export interface TeamDefenseProfile {
+  teamAbbr: string;
+  games: number;
+  overall: Record<NbaStatKey, MatchupStatRank>;
+  byPosition: Partial<Record<NbaPosition, Record<NbaStatKey, MatchupStatRank>>>;
+}
+
+export interface NbaDefenseResponse {
+  cacheDate: string;
+  windowDays: number;
+  gamesAnalyzed: number;
+  teams: Record<string, TeamDefenseProfile>;
+  generatedAt: string;
+}
+
+export interface MatchupInsight {
+  opponentAbbr: string;
+  position: NbaPosition | null;
+  overallRank: number; // 1..30
+  overallAllowed: number;
+  dvpRank: number | null; // 1..30 vs player's position
+  dvpAllowedPer36: number | null;
+  grade: "smash" | "good" | "neutral" | "tough"; // direction-aware
+  scoreDelta: number; // +8 smash, +3.5 good, 0 neutral, -6 tough
+  headline: string; // e.g. "vs #29 PG PTS" or "#28 Team REB"
+}
+
 export interface PlayerGameLog {
   gameId: string;
   date: string; // "YYYY-MM-DD"
@@ -145,6 +181,7 @@ export interface EvaluatedProp {
   avgMarginL5: number;
   heatingUp: boolean; // L5 avg > L10 avg (for over) or < (for under)
   hotScore: number;
+  matchup?: MatchupInsight;
   todayOutcome?: {
     value: number;
     didNotPlay: boolean;

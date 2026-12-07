@@ -1,11 +1,102 @@
 import {
   NBA_STATS,
   type EvaluatedProp,
+  type MatchupFilter,
+  type MatchupInsight,
   type NbaPlayerSlateData,
+  type NbaPosition,
   type NbaStatKey,
   type PlayerGameLog,
   type PropDirection,
+  type TeamDefenseProfile,
 } from "./types";
+
+function toExactPosition(raw: string | undefined): NbaPosition | null {
+  const p = (raw ?? "").trim().toUpperCase();
+  if (p === "G" || p === "PG" || p === "SG") return "G";
+  if (p === "F" || p === "SF" || p === "PF") return "F";
+  if (p === "C") return "C";
+  return null;
+}
+
+/**
+ * Evaluates a player's matchup against the opponent's overall defense and
+ * position-specific DvP (1 = toughest/stingiest, 30 = softest/most generous).
+ * Grading automatically flips between Over and Under.
+ */
+export function evaluateMatchup(input: {
+  opponentAbbr: string;
+  playerPosition: string;
+  stat: NbaStatKey;
+  direction: PropDirection;
+  defenseByTeam?: Record<string, TeamDefenseProfile>;
+}): MatchupInsight | undefined {
+  const { opponentAbbr, playerPosition, stat, direction, defenseByTeam } = input;
+  if (!defenseByTeam) return undefined;
+
+  const opp = defenseByTeam[opponentAbbr];
+  if (!opp) return undefined;
+
+  const overallEntry = opp.overall?.[stat];
+  if (!overallEntry) return undefined;
+
+  const pos = toExactPosition(playerPosition);
+  const dvpEntry = pos ? opp.byPosition?.[pos]?.[stat] : undefined;
+
+  // Blend DvP (65%) + Overall Team Defense (35%) when position data exists
+  const effectiveRank = dvpEntry
+    ? dvpEntry.rank * 0.65 + overallEntry.rank * 0.35
+    : overallEntry.rank;
+
+  let grade: MatchupInsight["grade"];
+  if (direction === "over") {
+    if (effectiveRank >= 25) grade = "smash";
+    else if (effectiveRank >= 20) grade = "good";
+    else if (effectiveRank <= 10) grade = "tough";
+    else grade = "neutral";
+  } else {
+    // Under flips the polarity: #1-#6 toughest defenses are smash spots for Unders
+    if (effectiveRank <= 6) grade = "smash";
+    else if (effectiveRank <= 11) grade = "good";
+    else if (effectiveRank >= 21) grade = "tough";
+    else grade = "neutral";
+  }
+
+  const scoreDelta =
+    grade === "smash"
+      ? 8
+      : grade === "good"
+        ? 3.5
+        : grade === "tough"
+          ? -6
+          : 0;
+
+  // Pick the punchiest label: prefer Position DvP when notable or available
+  let headline: string;
+  if (dvpEntry && pos) {
+    const dvpExtreme = Math.abs(dvpEntry.rank - 15.5);
+    const overallExtreme = Math.abs(overallEntry.rank - 15.5);
+    if (overallExtreme >= dvpExtreme + 5) {
+      headline = `#${overallEntry.rank} ${stat} allowed`;
+    } else {
+      headline = `vs #${dvpEntry.rank} ${pos} ${stat}`;
+    }
+  } else {
+    headline = `#${overallEntry.rank} ${stat} allowed`;
+  }
+
+  return {
+    opponentAbbr,
+    position: pos,
+    overallRank: overallEntry.rank,
+    overallAllowed: overallEntry.allowed,
+    dvpRank: dvpEntry ? dvpEntry.rank : null,
+    dvpAllowedPer36: dvpEntry ? dvpEntry.allowed : null,
+    grade,
+    scoreDelta,
+    headline,
+  };
+}
 
 export function getStatValue(
   log: Pick<PlayerGameLog, "pts" | "reb" | "ast" | "tpm" | "pra" | "stl" | "blk" | "stocks">,
@@ -55,8 +146,9 @@ export function evaluateProp(input: {
   stat: NbaStatKey;
   direction: PropDirection;
   customLine?: number;
+  defenseByTeam?: Record<string, TeamDefenseProfile>;
 }): EvaluatedProp {
-  const { player, stat, direction, customLine } = input;
+  const { player, stat, direction, customLine, defenseByTeam } = input;
   const bookLine = player.bookLines?.[stat];
   const defaultLine =
     typeof bookLine === "number"
@@ -125,7 +217,15 @@ export function evaluateProp(input: {
   const heatingUp =
     direction === "over" ? l5Avg > l10Avg : l5Avg < l10Avg;
 
-  // Composite Hot Score (0..100+): prioritizes consistent L5/L10 hit rate, active streak, and positive margin
+  const matchup = evaluateMatchup({
+    opponentAbbr: player.opponentAbbr,
+    playerPosition: player.position,
+    stat,
+    direction,
+    defenseByTeam,
+  });
+
+  // Composite Hot Score (0..100+): prioritizes consistent L5/L10 hit rate, active streak, margin, and matchup edge
   const normalizedMargin = Math.max(-5, Math.min(8, avgMarginL5)) * 1.6;
   const hotScore = Number(
     (
@@ -133,7 +233,8 @@ export function evaluateProp(input: {
       l10Rate * 30 +
       Math.min(streak, 8) * 3.5 +
       normalizedMargin +
-      (heatingUp ? 3 : 0)
+      (heatingUp ? 3 : 0) +
+      (matchup?.scoreDelta ?? 0)
     ).toFixed(1),
   );
 
@@ -174,6 +275,7 @@ export function evaluateProp(input: {
     avgMarginL5,
     heatingUp,
     hotScore,
+    ...(matchup ? { matchup } : {}),
     ...(todayOutcome ? { todayOutcome } : {}),
     recentValues,
   };
@@ -187,6 +289,8 @@ export function rankHottestProps(input: {
   minL5Hits: number;
   search: string;
   customLines: Record<string, number>;
+  defenseByTeam?: Record<string, TeamDefenseProfile>;
+  matchupFilter?: MatchupFilter;
 }): EvaluatedProp[] {
   const {
     players,
@@ -196,6 +300,8 @@ export function rankHottestProps(input: {
     minL5Hits,
     search,
     customLines,
+    defenseByTeam,
+    matchupFilter = "ALL",
   } = input;
 
   const q = search.trim().toLowerCase();
@@ -223,6 +329,7 @@ export function rankHottestProps(input: {
         stat,
         direction,
         customLine: customLines[overrideKey],
+        defenseByTeam,
       });
 
       // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
@@ -241,6 +348,19 @@ export function rankHottestProps(input: {
       }
 
       if (evaluated.l5Hits < minL5Hits) continue;
+      if (
+        matchupFilter === "SMASH" &&
+        evaluated.matchup?.grade !== "smash"
+      ) {
+        continue;
+      }
+      if (
+        matchupFilter === "FAVORABLE" &&
+        evaluated.matchup?.grade !== "smash" &&
+        evaluated.matchup?.grade !== "good"
+      ) {
+        continue;
+      }
       results.push(evaluated);
     }
   }

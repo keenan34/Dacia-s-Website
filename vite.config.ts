@@ -8,23 +8,28 @@ function localApiDevPlugin(): Plugin {
   return {
     name: "local-nba-api-dev",
     configureServer(server) {
-      server.middlewares.use("/api/nba/slate", async (req, res) => {
-        try {
-          const mod = (await server.ssrLoadModule("/api/nba/slate.ts")) as {
-            default: (r: typeof req, s: typeof res) => Promise<void>;
-          };
-          await mod.default(req, res);
-        } catch (err) {
-          res.statusCode = 500;
-          res.setHeader("Content-Type", "application/json");
-          res.end(
-            JSON.stringify({
-              error:
-                err instanceof Error ? err.message : "Local NBA API failed",
-            }),
-          );
-        }
-      });
+      for (const route of [
+        { path: "/api/nba/slate", modPath: "/api/nba/slate.ts" },
+        { path: "/api/nba/defense", modPath: "/api/nba/defense.ts" },
+      ]) {
+        server.middlewares.use(route.path, async (req, res) => {
+          try {
+            const mod = (await server.ssrLoadModule(route.modPath)) as {
+              default: (r: typeof req, s: typeof res) => Promise<void>;
+            };
+            await mod.default(req, res);
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                error:
+                  err instanceof Error ? err.message : "Local NBA API failed",
+              }),
+            );
+          }
+        });
+      }
     },
   };
 }
