@@ -380,7 +380,7 @@ export function PropCard({
               }`}
               title={`Final vs ${player.opponentAbbr}`}
             >
-              FIN
+              {player.opponentAbbr}
             </span>
           ) : null}
         </div>
