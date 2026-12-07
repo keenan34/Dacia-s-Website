@@ -1,7 +1,8 @@
-import type { SlipLeg } from "./types";
+import type { NbaStatKey, SlipLeg } from "./types";
 
 const STORAGE_PREFIX = "nba_custom_lines_v1_";
 const SLIP_STORAGE_PREFIX = "nba_slip_v1_";
+const PREGAME_SNAPSHOT_PREFIX = "nba_pregame_snapshot_v1_";
 
 export function loadCustomLines(dateKey: string): Record<string, number> {
   try {
@@ -50,6 +51,45 @@ export function saveSlip(dateKey: string, legs: SlipLeg[]): void {
     window.localStorage.setItem(
       `${SLIP_STORAGE_PREFIX}${dateKey}`,
       JSON.stringify(legs),
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadPregameSnapshot(
+  dateKey: string,
+): Record<string, Partial<Record<NbaStatKey, number>>> {
+  try {
+    const raw = window.localStorage.getItem(
+      `${PREGAME_SNAPSHOT_PREFIX}${dateKey}`,
+    );
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, Partial<Record<NbaStatKey, number>>>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePregameSnapshot(
+  dateKey: string,
+  snapshot: Record<string, Partial<Record<NbaStatKey, number>>>,
+): void {
+  try {
+    if (Object.keys(snapshot).length === 0) return;
+    const existing = loadPregameSnapshot(dateKey);
+    const merged: Record<string, Partial<Record<NbaStatKey, number>>> = {
+      ...existing,
+    };
+    for (const [playerId, lines] of Object.entries(snapshot)) {
+      merged[playerId] = { ...(merged[playerId] ?? {}), ...lines };
+    }
+    window.localStorage.setItem(
+      `${PREGAME_SNAPSHOT_PREFIX}${dateKey}`,
+      JSON.stringify(merged),
     );
   } catch {
     // Ignore quota errors

@@ -7,7 +7,10 @@ import {
   type PropDirection,
 } from "./types";
 
-export function getStatValue(log: PlayerGameLog, stat: NbaStatKey): number {
+export function getStatValue(
+  log: Pick<PlayerGameLog, "pts" | "reb" | "ast" | "tpm" | "pra" | "stl" | "blk" | "stocks">,
+  stat: NbaStatKey,
+): number {
   switch (stat) {
     case "PTS":
       return log.pts;
@@ -134,6 +137,22 @@ export function evaluateProp(input: {
     ).toFixed(1),
   );
 
+  // Grade against tonight's final box score if the game is finished
+  let todayOutcome: EvaluatedProp["todayOutcome"];
+  if (player.todayResult) {
+    if (player.todayResult.didNotPlay || player.todayResult.min <= 0) {
+      todayOutcome = { value: 0, didNotPlay: true, status: "dnp" };
+    } else {
+      const value = getStatValue(player.todayResult, stat);
+      const hit = isHit(value, line, direction);
+      todayOutcome = {
+        value,
+        didNotPlay: false,
+        status: hit ? "hit" : "miss",
+      };
+    }
+  }
+
   return {
     key: `${player.id}:${stat}`,
     player,
@@ -155,6 +174,7 @@ export function evaluateProp(input: {
     avgMarginL5,
     heatingUp,
     hotScore,
+    ...(todayOutcome ? { todayOutcome } : {}),
     recentValues,
   };
 }

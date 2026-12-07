@@ -130,6 +130,7 @@ function parseYyyymmddToUtcMs(yyyymmdd: string): number {
 function extractLast10Logs(
   gl: EspnGamelogResponse | null,
   slateDateYyyymmdd: string,
+  excludeGameIds: Set<string>,
 ) {
   const rawCols = Array.isArray(gl?.labels) && gl.labels.length > 0
     ? gl.labels
@@ -184,6 +185,8 @@ function extractLast10Logs(
       for (const ev of cat.events ?? []) {
         const stats = ev.stats;
         if (!Array.isArray(stats) || !ev.eventId) continue;
+        // Keep the requested slate's own game out of pre-game L10 logs
+        if (excludeGameIds.has(String(ev.eventId))) continue;
 
         const min = iMin >= 0 ? parseNum(stats[iMin]) : 0;
         if (min <= 0) continue; // skip DNPs
@@ -748,6 +751,169 @@ async function fetchDraftKingsBookMatches(): Promise<
   return result;
 }
 
+interface TodayGameResult {
+  didNotPlay: boolean;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  tpm: number;
+  pra: number;
+  stl: number;
+  blk: number;
+  stocks: number;
+}
+
+async function fetchFinalBoxScores(
+  finalGameIds: string[],
+): Promise<Map<string, TodayGameResult>> {
+  const map = new Map<string, TodayGameResult>();
+  if (finalGameIds.length === 0) return map;
+
+  await mapWithConcurrency(finalGameIds, 8, async (gameId) => {
+    const summary = await fetchJson<{
+      boxscore?: {
+        players?: Array<{
+          statistics?: Array<{
+            labels?: string[];
+            athletes?: Array<{
+              didNotPlay?: boolean;
+              athlete?: { id?: string };
+              stats?: string[];
+            }>;
+          }>;
+        }>;
+      };
+    }>(
+      `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${encodeURIComponent(gameId)}`,
+      7000,
+    );
+
+    for (const teamBlock of summary?.boxscore?.players ?? []) {
+      const group = teamBlock.statistics?.[0];
+      const labels = (group?.labels ?? []).map((l) => l.toUpperCase());
+      if (labels.length === 0) continue;
+
+      const iMin = labels.indexOf("MIN");
+      const iPts = labels.indexOf("PTS");
+      const iReb = labels.indexOf("REB");
+      const iAst = labels.indexOf("AST");
+      const i3pt = labels.indexOf("3PT");
+      const iStl = labels.indexOf("STL");
+      const iBlk = labels.indexOf("BLK");
+
+      for (const row of group?.athletes ?? []) {
+        const athId = row.athlete?.id;
+        if (!athId) continue;
+
+        const stats = row.stats ?? [];
+        const min = iMin >= 0 ? parseNum(stats[iMin]) : 0;
+        if (row.didNotPlay || stats.length === 0 || min <= 0) {
+          map.set(athId, {
+            didNotPlay: true,
+            min: 0,
+            pts: 0,
+            reb: 0,
+            ast: 0,
+            tpm: 0,
+            pra: 0,
+            stl: 0,
+            blk: 0,
+            stocks: 0,
+          });
+          continue;
+        }
+
+        const pts = iPts >= 0 ? parseNum(stats[iPts]) : 0;
+        const reb = iReb >= 0 ? parseNum(stats[iReb]) : 0;
+        const ast = iAst >= 0 ? parseNum(stats[iAst]) : 0;
+        const tpm = i3pt >= 0 ? parseMadeFromSplit(stats[i3pt]) : 0;
+        const stl = iStl >= 0 ? parseNum(stats[iStl]) : 0;
+        const blk = iBlk >= 0 ? parseNum(stats[iBlk]) : 0;
+
+        map.set(athId, {
+          didNotPlay: false,
+          min,
+          pts,
+          reb,
+          ast,
+          tpm,
+          pra: pts + reb + ast,
+          stl,
+          blk,
+          stocks: stl + blk,
+        });
+      }
+    }
+  });
+
+  return map;
+}
+
+type PregameSnapshotMap = Record<string, Partial<Record<BookStatKey, number>>>;
+
+async function fetchSupabasePregameSnapshot(
+  slateDate: string,
+): Promise<PregameSnapshotMap> {
+  const url = process.env.VITE_SUPABASE_URL;
+  const key = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !key) return {};
+
+  const rows = await fetchJson<Array<{ lines?: PregameSnapshotMap }>>(
+    `${url}/rest/v1/nba_pregame_lines?slate_date=eq.${encodeURIComponent(slateDate)}&select=lines`,
+    4000,
+    { apikey: key, Authorization: `Bearer ${key}` },
+  );
+  const first = rows?.[0]?.lines;
+  return first && typeof first === "object" ? first : {};
+}
+
+async function saveSupabasePregameSnapshot(
+  slateDate: string,
+  newLines: PregameSnapshotMap,
+  existing: PregameSnapshotMap,
+): Promise<void> {
+  const url = process.env.VITE_SUPABASE_URL;
+  const key = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !key || Object.keys(newLines).length === 0) return;
+
+  const merged: PregameSnapshotMap = { ...existing };
+  let changed = false;
+  for (const [playerId, stats] of Object.entries(newLines)) {
+    const prev = merged[playerId] ?? {};
+    const next = { ...prev, ...stats };
+    if (JSON.stringify(prev) !== JSON.stringify(next)) {
+      merged[playerId] = next;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    await fetch(`${url}/rest/v1/nba_pregame_lines?on_conflict=slate_date`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates",
+      },
+      body: JSON.stringify({
+        slate_date: slateDate,
+        lines: merged,
+        updated_at: new Date().toISOString(),
+      }),
+      signal: controller.signal,
+    });
+  } catch {
+    // Non-fatal if table isn't created yet
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function buildNbaSlatePayload(
   requestedDate?: string,
   keys?: { propLineApiKey?: string; oddsApiKey?: string },
@@ -866,39 +1032,53 @@ export async function buildNbaSlatePayload(
   }
 
   const slateTeamNames = new Set<string>();
+  const slateGameIds = new Set<string>();
+  const finalGameIds: string[] = [];
   for (const g of games) {
     slateTeamNames.add(normalizeName(g.home.displayName));
     slateTeamNames.add(normalizeName(g.away.displayName));
+    slateGameIds.add(g.id);
+    if (g.state === "post") finalGameIds.push(g.id);
   }
+  const hasUpcomingGames = games.some((g) => g.state === "pre");
 
-  // Fetch team rosters + PropLine/Odds API + DraftKings markets in parallel
+  // Fetch team rosters + pre-game odds (only if upcoming games exist) + final box scores + saved pre-game snapshot in parallel
   const teamIds = Array.from(teamToGame.keys());
-  const oddsPromise = keys?.propLineApiKey
-    ? fetchPropLineOdds(keys.propLineApiKey, slateTeamNames)
-    : keys?.oddsApiKey
-      ? fetchTheOddsApiLines(keys.oddsApiKey)
-      : Promise.resolve(new Map<string, PlayerOddsEntry>());
+  const oddsPromise = hasUpcomingGames
+    ? keys?.propLineApiKey
+      ? fetchPropLineOdds(keys.propLineApiKey, slateTeamNames)
+      : keys?.oddsApiKey
+        ? fetchTheOddsApiLines(keys.oddsApiKey)
+        : Promise.resolve(new Map<string, PlayerOddsEntry>())
+    : Promise.resolve(new Map<string, PlayerOddsEntry>());
 
-  const [rosters, liveOddsMap, dkMatchesMap] = await Promise.all([
-    mapWithConcurrency(teamIds, 10, async (teamId) => {
-      const data = await fetchJson<{
-        athletes?: Array<{
-          id: string;
-          displayName: string;
-          jersey?: string;
-          position?: { abbreviation?: string };
-          headshot?: { href?: string };
-          injuries?: Array<{ status?: string }>;
-          experience?: { years?: number };
-        }>;
-      }>(
-        `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${teamId}/roster`,
-      );
-      return { teamId, athletes: data?.athletes ?? [] };
-    }),
-    oddsPromise,
-    fetchDraftKingsBookMatches(),
-  ]);
+  const [rosters, liveOddsMap, dkMatchesMap, finalBoxScores, savedPregameLines] =
+    await Promise.all([
+      mapWithConcurrency(teamIds, 10, async (teamId) => {
+        const data = await fetchJson<{
+          athletes?: Array<{
+            id: string;
+            displayName: string;
+            jersey?: string;
+            position?: { abbreviation?: string };
+            headshot?: { href?: string };
+            injuries?: Array<{ status?: string }>;
+            experience?: { years?: number };
+          }>;
+        }>(
+          `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${teamId}/roster`,
+        );
+        return { teamId, athletes: data?.athletes ?? [] };
+      }),
+      oddsPromise,
+      hasUpcomingGames
+        ? fetchDraftKingsBookMatches()
+        : Promise.resolve(
+            new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>(),
+          ),
+      fetchFinalBoxScores(finalGameIds),
+      fetchSupabasePregameSnapshot(date),
+    ]);
 
   // Seed FanDuel event IDs from PropLine links (if present) so we fetch exact slate games
   const fdSeedEventIds = new Set<string>();
@@ -940,14 +1120,14 @@ export async function buildNbaSlatePayload(
     }
   }
 
-  // Fetch ESPN L10 gamelogs + FanDuel event markets concurrently
+  // Fetch ESPN L10 gamelogs + FanDuel event markets (only if upcoming games exist) concurrently
   const [rawPlayers, fdMatchesMap] = await Promise.all([
     mapWithConcurrency(candidates, 24, async (cand) => {
       const gl = await fetchJson<EspnGamelogResponse>(
         `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
         7000,
       );
-      const logs = extractLast10Logs(gl, date);
+      const logs = extractLast10Logs(gl, date, slateGameIds);
       if (logs.length < 3) return null;
 
       const avgMin =
@@ -977,17 +1157,35 @@ export async function buildNbaSlatePayload(
         logs,
       };
     }),
-    fetchFanDuelBookMatches(fdSeedEventIds),
+    hasUpcomingGames
+      ? fetchFanDuelBookMatches(fdSeedEventIds)
+      : Promise.resolve(
+          new Map<string, Partial<Record<BookStatKey, StatBookMatches>>>(),
+        ),
   ]);
 
-  // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches to each player.
-  // Never attach live/in-game lines once a game has started (moving live lines distort L10 hit rates).
+  // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches (for pre games),
+  // or saved pre-game snapshot + final box score (for post games).
   let anyLiveBookLines = false;
+  const freshPregameSnapshot: PregameSnapshotMap = {};
+
   const players = rawPlayers
     .filter((p): p is NonNullable<typeof p> => p !== null)
     .map((p) => {
       if (p.gameState !== "pre") {
-        return p;
+        const snapshotLines = savedPregameLines[p.id];
+        const todayResult =
+          p.gameState === "post" ? finalBoxScores.get(p.id) : undefined;
+        if (snapshotLines && Object.keys(snapshotLines).length > 0) {
+          anyLiveBookLines = true;
+        }
+        return {
+          ...p,
+          ...(snapshotLines && Object.keys(snapshotLines).length > 0
+            ? { bookLines: snapshotLines }
+            : {}),
+          ...(todayResult ? { todayResult } : {}),
+        };
       }
 
       const norm = normalizeName(p.name);
@@ -1038,12 +1236,25 @@ export async function buildNbaSlatePayload(
       const hasLines = Object.keys(bookLines).length > 0;
       const hasMatches = Object.keys(bookMatches).length > 0;
 
+      if (hasLines) {
+        freshPregameSnapshot[p.id] = bookLines;
+      }
+
       return {
         ...p,
         ...(hasLines ? { bookLines } : {}),
         ...(hasMatches ? { bookMatches } : {}),
       };
     });
+
+  // Persist pre-game lines snapshot to Supabase so finished slates grade against pre-game book lines
+  if (Object.keys(freshPregameSnapshot).length > 0) {
+    await saveSupabasePregameSnapshot(
+      date,
+      freshPregameSnapshot,
+      savedPregameLines,
+    );
+  }
 
   return {
     date,

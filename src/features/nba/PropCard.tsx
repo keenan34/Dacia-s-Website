@@ -218,6 +218,40 @@ export function PropCard({
         </div>
       </div>
 
+      {/* Final post-game result grade (when slate game is Final) */}
+      {prop.todayOutcome ? (
+        <div
+          className={`flex items-center justify-between border px-3 py-1.5 font-mono text-xs font-semibold ${
+            prop.todayOutcome.status === "hit"
+              ? "border-[#22c55e] bg-bg text-[#22c55e]"
+              : prop.todayOutcome.status === "miss"
+                ? "border-[#ef4444] bg-bg text-[#ef4444]"
+                : "border-border bg-bg text-muted"
+          }`}
+        >
+          <span>
+            {prop.todayOutcome.didNotPlay
+              ? "FINAL: DNP"
+              : `FINAL: ${prop.todayOutcome.value} ${stat}`}
+          </span>
+          <span
+            className={`px-1.5 py-0.5 text-[10px] ${
+              prop.todayOutcome.status === "hit"
+                ? "bg-[#22c55e] text-bg"
+                : prop.todayOutcome.status === "miss"
+                  ? "bg-[#ef4444] text-white"
+                  : "bg-surface text-muted"
+            }`}
+          >
+            {prop.todayOutcome.status === "hit"
+              ? "HIT"
+              : prop.todayOutcome.status === "miss"
+                ? "MISS"
+                : "DNP"}
+          </span>
+        </div>
+      ) : null}
+
       {/* Hit rate summary */}
       <div className="grid grid-cols-3 gap-2 font-mono text-xs">
         <div className="border border-border bg-bg px-2.5 py-1.5">

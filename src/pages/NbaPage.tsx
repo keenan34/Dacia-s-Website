@@ -14,8 +14,10 @@ import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard } from "@/features/nba/PropCard";
 import {
   loadCustomLines,
+  loadPregameSnapshot,
   loadSlip,
   saveCustomLines,
+  savePregameSnapshot,
   saveSlip,
 } from "@/features/nba/storage";
 import {
@@ -126,36 +128,73 @@ export function NbaPage() {
   const games = data?.games ?? [];
   const rawPlayers = data?.players ?? [];
 
-  const players = useMemo(() => {
-    if (!dkBrowserMatches || dkBrowserMatches.size === 0) return rawPlayers;
-    return rawPlayers.map((p) => {
-      // Never attach live in-game DraftKings lines once a game has started
-      if (p.gameState !== "pre") return p;
-      const dkStats = dkBrowserMatches.get(normalizePlayerName(p.name));
-      if (!dkStats) return p;
-
-      const mergedMatches = { ...(p.bookMatches ?? {}) };
-      for (const [statKey, dkStatMatch] of Object.entries(dkStats)) {
-        const st = statKey as NbaStatKey;
-        const cur = mergedMatches[st] ?? {};
-        mergedMatches[st] = {
-          over: {
-            ...(cur.over ?? {}),
-            ...(dkStatMatch?.over?.draftkings
-              ? { draftkings: dkStatMatch.over.draftkings }
-              : {}),
-          },
-          under: {
-            ...(cur.under ?? {}),
-            ...(dkStatMatch?.under?.draftkings
-              ? { draftkings: dkStatMatch.under.draftkings }
-              : {}),
-          },
-        };
+  // Persist any pre-game book lines locally so finished slates can always grade against them
+  useEffect(() => {
+    const snap: Record<string, Partial<Record<NbaStatKey, number>>> = {};
+    for (const p of rawPlayers) {
+      if (p.gameState === "pre" && p.bookLines && Object.keys(p.bookLines).length > 0) {
+        snap[p.id] = p.bookLines;
       }
-      return { ...p, bookMatches: mergedMatches };
+    }
+    if (Object.keys(snap).length > 0) {
+      savePregameSnapshot(selectedIsoDate, snap);
+    }
+  }, [rawPlayers, selectedIsoDate]);
+
+  const localPregameSnapshot = useMemo(
+    () => loadPregameSnapshot(selectedIsoDate),
+    [selectedIsoDate],
+  );
+
+  const players = useMemo(() => {
+    return rawPlayers.map((p) => {
+      let updated = p;
+
+      // Restore local pre-game line snapshot for finished games if server snapshot wasn't set yet
+      if (
+        p.gameState !== "pre" &&
+        (!p.bookLines || Object.keys(p.bookLines).length === 0)
+      ) {
+        const saved = localPregameSnapshot[p.id];
+        if (saved && Object.keys(saved).length > 0) {
+          updated = { ...updated, bookLines: saved };
+        }
+      }
+
+      // Never attach live in-game DraftKings lines once a game has started
+      if (
+        updated.gameState === "pre" &&
+        dkBrowserMatches &&
+        dkBrowserMatches.size > 0
+      ) {
+        const dkStats = dkBrowserMatches.get(normalizePlayerName(updated.name));
+        if (dkStats) {
+          const mergedMatches = { ...(updated.bookMatches ?? {}) };
+          for (const [statKey, dkStatMatch] of Object.entries(dkStats)) {
+            const st = statKey as NbaStatKey;
+            const cur = mergedMatches[st] ?? {};
+            mergedMatches[st] = {
+              over: {
+                ...(cur.over ?? {}),
+                ...(dkStatMatch?.over?.draftkings
+                  ? { draftkings: dkStatMatch.over.draftkings }
+                  : {}),
+              },
+              under: {
+                ...(cur.under ?? {}),
+                ...(dkStatMatch?.under?.draftkings
+                  ? { draftkings: dkStatMatch.under.draftkings }
+                  : {}),
+              },
+            };
+          }
+          updated = { ...updated, bookMatches: mergedMatches };
+        }
+      }
+
+      return updated;
     });
-  }, [dkBrowserMatches, rawPlayers]);
+  }, [dkBrowserMatches, localPregameSnapshot, rawPlayers]);
 
   const playersById = useMemo(
     () => new Map(players.map((p) => [p.id, p])),
@@ -744,6 +783,31 @@ export function NbaPage() {
           </div>
         ) : (
           <>
+            {(() => {
+              const graded = displayedProps.filter(
+                (p) => p.todayOutcome && !p.todayOutcome.didNotPlay,
+              );
+              if (graded.length === 0) return null;
+              const hits = graded.filter(
+                (p) => p.todayOutcome?.status === "hit",
+              ).length;
+              const pct = Math.round((hits / graded.length) * 100);
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-border-strong bg-surface px-4 py-2.5 font-mono text-xs">
+                  <span className="text-muted">
+                    Final Slate Recap (shown props):
+                  </span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      pct >= 55 ? "text-[#22c55e]" : "text-text"
+                    }`}
+                  >
+                    {hits} / {graded.length} HIT ({pct}%)
+                  </span>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span>

@@ -61,6 +61,19 @@ export interface NbaGameSummary {
   away: NbaTeamInfo;
 }
 
+export interface TodayGameResult {
+  didNotPlay: boolean;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  tpm: number;
+  pra: number;
+  stl: number;
+  blk: number;
+  stocks: number;
+}
+
 export interface NbaPlayerSlateData {
   id: string;
   name: string;
@@ -77,9 +90,10 @@ export interface NbaPlayerSlateData {
   isHome: boolean;
   injuryStatus: string | null;
   avgMin: number;
-  logs: PlayerGameLog[]; // newest first (up to 10 games)
+  logs: PlayerGameLog[]; // newest first (up to 10 pre-game logs)
   bookLines?: Partial<Record<NbaStatKey, number>>;
   bookMatches?: Partial<Record<NbaStatKey, StatBookMatches>>;
+  todayResult?: TodayGameResult;
 }
 
 export interface SlipLeg {
@@ -131,6 +145,11 @@ export interface EvaluatedProp {
   avgMarginL5: number;
   heatingUp: boolean; // L5 avg > L10 avg (for over) or < (for under)
   hotScore: number;
+  todayOutcome?: {
+    value: number;
+    didNotPlay: boolean;
+    status: "hit" | "miss" | "dnp";
+  };
   recentValues: Array<{
     gameId: string;
     date: string;
