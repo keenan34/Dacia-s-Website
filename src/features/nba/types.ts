@@ -180,6 +180,7 @@ export interface TrackedSlipLeg {
   direction: PropDirection;
   line: number;
   odds?: number;
+  bookMatches?: BookLegMatches;
   grade?: "pending" | "hit" | "miss" | "dnp";
   actualValue?: number;
 }

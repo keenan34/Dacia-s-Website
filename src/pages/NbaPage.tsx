@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Flame,
   HelpCircle,
   RefreshCw,
@@ -24,6 +25,8 @@ import {
   saveSlip,
 } from "@/features/nba/storage";
 import {
+  buildDraftKingsSlipUrl,
+  buildFanDuelSlipUrl,
   fetchDraftKingsBrowserMatches,
   formatAmericanOdds,
   normalizePlayerName,
@@ -541,6 +544,7 @@ export function NbaPage() {
           direction: leg.direction,
           line: leg.line,
           ...(liveOdds !== undefined ? { odds: liveOdds } : {}),
+          ...(leg.bookMatches ? { bookMatches: leg.bookMatches } : {}),
           grade: "pending",
         };
       }),
@@ -1268,6 +1272,29 @@ export function NbaPage() {
                           ? "hit"
                           : "pending";
 
+                    const fdTracked = buildFanDuelSlipUrl(
+                      ts.legs.map((l) => ({
+                        fanduel: l.bookMatches?.fanduel,
+                        line: l.line,
+                      })),
+                    );
+                    const dkTracked = buildDraftKingsSlipUrl(
+                      ts.legs.map((l) => ({
+                        draftkings: l.bookMatches?.draftkings,
+                        line: l.line,
+                      })),
+                    );
+
+                    const todayIso = getCentralTodayIso();
+                    const anyLegStarted =
+                      slipStatus !== "pending" ||
+                      ts.slateDate < todayIso ||
+                      (ts.slateDate === selectedIsoDate &&
+                        ts.legs.some((l) => {
+                          const liveP = playersById.get(l.playerId);
+                          return liveP ? liveP.gameState !== "pre" : false;
+                        }));
+
                     return (
                       <div
                         key={ts.id}
@@ -1275,7 +1302,7 @@ export function NbaPage() {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                           <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                            <span className="text-text font-semibold">
+                            <span className="font-semibold text-text">
                               {ts.slateDate}
                             </span>
                             <span className="text-muted">
@@ -1304,15 +1331,70 @@ export function NbaPage() {
                             </span>
                           </div>
 
-                          <button
-                            type="button"
-                            aria-label="Delete tracked slip"
-                            onClick={() => handleDeleteTrackedSlip(ts.id)}
-                            className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs text-muted hover:text-danger"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Delete
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {dkTracked ? (
+                              anyLegStarted ? (
+                                <span
+                                  aria-disabled="true"
+                                  title="Game started or slip settled"
+                                  className="inline-flex cursor-not-allowed items-center gap-1 border border-border bg-bg px-2.5 py-1 font-mono text-[11px] font-semibold text-muted"
+                                >
+                                  Open in DraftKings
+                                </span>
+                              ) : (
+                                <a
+                                  href={dkTracked}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 border border-[#53d337] bg-[#53d337] px-2.5 py-1 font-mono text-[11px] font-semibold text-bg transition-opacity hover:opacity-90"
+                                >
+                                  Open in DraftKings
+                                  <ExternalLink
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                </a>
+                              )
+                            ) : null}
+
+                            {fdTracked ? (
+                              anyLegStarted ? (
+                                <span
+                                  aria-disabled="true"
+                                  title="Game started or slip settled"
+                                  className="inline-flex cursor-not-allowed items-center gap-1 border border-border bg-bg px-2.5 py-1 font-mono text-[11px] font-semibold text-muted"
+                                >
+                                  Open in FanDuel
+                                </span>
+                              ) : (
+                                <a
+                                  href={fdTracked.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 border border-[#1493ff] bg-[#1493ff] px-2.5 py-1 font-mono text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                >
+                                  Open in FanDuel
+                                  <ExternalLink
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                </a>
+                              )
+                            ) : null}
+
+                            <button
+                              type="button"
+                              aria-label="Delete tracked slip"
+                              onClick={() => handleDeleteTrackedSlip(ts.id)}
+                              className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs text-muted hover:text-danger"
+                            >
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Delete
+                            </button>
+                          </div>
                         </div>
 
                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
