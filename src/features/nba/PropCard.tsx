@@ -30,7 +30,16 @@ export function PropCard({
 
   // Display chronologically left -> right (oldest -> newest)
   const ordered = [...recentValues].reverse();
-  const maxVal = Math.max(line * 1.15, ...ordered.map((g) => g.value), 1);
+  const finalOutcome =
+    prop.todayOutcome && !prop.todayOutcome.didNotPlay
+      ? prop.todayOutcome
+      : null;
+  const maxVal = Math.max(
+    line * 1.15,
+    ...ordered.map((g) => g.value),
+    finalOutcome ? finalOutcome.value : 0,
+    1,
+  );
   const linePct = Math.min(95, Math.max(5, (line / maxVal) * 100));
 
   const initials = player.name
@@ -326,6 +335,30 @@ export function PropCard({
                 </div>
               );
             })}
+
+            {finalOutcome ? (
+              <div className="flex h-full flex-1 flex-col items-center justify-end gap-1 border-l border-border-strong pl-1.5">
+                <span
+                  className={`font-mono text-[10px] font-bold tabular-nums ${
+                    finalOutcome.status === "hit"
+                      ? "text-[#06b6d4]"
+                      : "text-[#f97316]"
+                  }`}
+                >
+                  {finalOutcome.value}
+                </span>
+                <div
+                  style={{
+                    height: `${Math.max(8, Math.min(100, (finalOutcome.value / maxVal) * 100))}%`,
+                  }}
+                  className={`w-full transition-all duration-150 ${
+                    finalOutcome.status === "hit"
+                      ? "bg-[#06b6d4]"
+                      : "bg-[#f97316]"
+                  }`}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -338,6 +371,18 @@ export function PropCard({
               {g.opponent}
             </span>
           ))}
+          {finalOutcome ? (
+            <span
+              className={`flex-1 truncate border-l border-border-strong pl-1.5 text-center font-mono text-[9px] font-bold ${
+                finalOutcome.status === "hit"
+                  ? "text-[#06b6d4]"
+                  : "text-[#f97316]"
+              }`}
+              title={`Final vs ${player.opponentAbbr}`}
+            >
+              FIN
+            </span>
+          ) : null}
         </div>
       </button>
 
