@@ -219,6 +219,42 @@ export function PropCard({
               </div>
             ) : null}
 
+            {player.returningDaysOff !== undefined ? (
+              <p
+                title={`Returning to the lineup after ${player.returningDaysOff} days off — watch for minutes restriction or rust`}
+                className="font-mono text-[10px] font-semibold text-[#06b6d4]"
+              >
+                RETURNING ({player.returningDaysOff}d off)
+              </p>
+            ) : null}
+
+            {player.teammatesReturning &&
+            player.teammatesReturning.length > 0 ? (
+              <p
+                title={`Teammates returning: ${player.teammatesReturning.map((r) => `${r.name} (${r.daysOff}d)`).join(", ")}`}
+                className="truncate font-mono text-[10px] text-[#06b6d4]"
+              >
+                TEAM RET:{" "}
+                {player.teammatesReturning
+                  .slice(0, 2)
+                  .map((r) => `${r.name} (${r.daysOff}d)`)
+                  .join(", ")}
+              </p>
+            ) : null}
+
+            {player.opponentReturning && player.opponentReturning.length > 0 ? (
+              <p
+                title={`Opposing players returning: ${player.opponentReturning.map((r) => `${r.name} (${r.daysOff}d)`).join(", ")}`}
+                className="truncate font-mono text-[10px] text-[#eab308]"
+              >
+                OPP RET:{" "}
+                {player.opponentReturning
+                  .slice(0, 2)
+                  .map((r) => `${r.name} (${r.daysOff}d)`)
+                  .join(", ")}
+              </p>
+            ) : null}
+
             {player.teammatesOut && player.teammatesOut.length > 0 ? (
               <p
                 title={`Teammates OUT: ${player.teammatesOut.join(", ")}`}

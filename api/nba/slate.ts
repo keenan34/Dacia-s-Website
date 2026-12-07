@@ -137,7 +137,7 @@ function extractLast10Logs(
     ? gl.labels
     : gl?.names;
   if (!gl || !Array.isArray(rawCols) || !Array.isArray(gl.seasonTypes)) {
-    return { recent: [], h2h: [] };
+    return { recent: [], h2h: [], daysSinceLastGame: 999 };
   }
 
   const cols = rawCols.map((n) => n.toUpperCase());
@@ -155,13 +155,15 @@ function extractLast10Logs(
       n === "THREEPOINTFIELDGOALSMADE-THREEPOINTFIELDGOALSATTEMPTED",
   );
 
-  if (iPts === -1 || iReb === -1 || iAst === -1) return { recent: [], h2h: [] };
+  if (iPts === -1 || iReb === -1 || iAst === -1) {
+    return { recent: [], h2h: [], daysSinceLastGame: 999 };
+  }
 
   const slateMs = parseYyyymmddToUtcMs(slateDateYyyymmdd);
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const maxLogAgeMs = 60 * DAY_MS; // exclude prior season / stale logs for L10
+  const maxLogAgeMs = 75 * DAY_MS; // exclude prior season / stale logs for L10
   const maxH2hAgeMs = 180 * DAY_MS; // current season H2H window
-  const maxInactiveMs = 21 * DAY_MS; // player must have played within last 3 weeks
+  const maxInactiveMs = 45 * DAY_MS; // allow returning stars (up to 45d off) while excluding season-long inactive players
 
   const eventsMeta = gl.events ?? {};
   type LogRow = {
@@ -248,16 +250,20 @@ function extractLast10Logs(
   // Sort newest first and take up to 10 games
   rawLogs.sort((a, b) => b.date.localeCompare(a.date));
   const recent = rawLogs.slice(0, 10);
-  if (recent.length === 0) return { recent: [], h2h: [] };
+  if (recent.length === 0) return { recent: [], h2h: [], daysSinceLastGame: 999 };
 
-  // Require the player's most recent game to be within the last 21 days
+  // Require the player's most recent game to be within the last 45 days (catches returning stars without prior-season ghosts)
   const newestMs = Date.parse(`${recent[0].date}T00:00:00Z`);
   if (!Number.isFinite(newestMs) || slateMs - newestMs > maxInactiveMs) {
-    return { recent: [], h2h: [] };
+    return { recent: [], h2h: [], daysSinceLastGame: 999 };
   }
 
+  const daysSinceLastGame = Math.max(
+    0,
+    Math.round((slateMs - newestMs) / DAY_MS),
+  );
   h2hLogs.sort((a, b) => b.date.localeCompare(a.date));
-  return { recent, h2h: h2hLogs.slice(0, 6) };
+  return { recent, h2h: h2hLogs.slice(0, 6), daysSinceLastGame };
 }
 
 type BookStatKey =
@@ -1026,6 +1032,8 @@ export async function buildNbaSlatePayload(
     awayOut?: string[];
     homeQuestionable?: string[];
     awayQuestionable?: string[];
+    homeReturning?: Array<{ name: string; daysOff: number }>;
+    awayReturning?: Array<{ name: string; daysOff: number }>;
   }> = [];
 
   const teamToGame = new Map<
@@ -1035,6 +1043,7 @@ export async function buildNbaSlatePayload(
       gameState: "pre" | "in" | "post";
       teamAbbr: string;
       teamLogo: string;
+      opponentId: string;
       opponentAbbr: string;
       opponentLogo: string;
       isHome: boolean;
@@ -1109,6 +1118,7 @@ export async function buildNbaSlatePayload(
       gameState,
       teamAbbr: homeComp.team.abbreviation,
       teamLogo: homeLogo,
+      opponentId: awayComp.team.id,
       opponentAbbr: awayComp.team.abbreviation,
       opponentLogo: awayLogo,
       isHome: true,
@@ -1122,6 +1132,7 @@ export async function buildNbaSlatePayload(
       gameState,
       teamAbbr: awayComp.team.abbreviation,
       teamLogo: awayLogo,
+      opponentId: homeComp.team.id,
       opponentAbbr: homeComp.team.abbreviation,
       opponentLogo: homeLogo,
       isHome: false,
@@ -1265,7 +1276,11 @@ export async function buildNbaSlatePayload(
         `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
         7000,
       );
-      const { recent: logs, h2h: h2hLogs } = extractLast10Logs(
+      const {
+        recent: logs,
+        h2h: h2hLogs,
+        daysSinceLastGame,
+      } = extractLast10Logs(
         gl,
         date,
         slateGameIds,
@@ -1277,6 +1292,14 @@ export async function buildNbaSlatePayload(
         logs.slice(0, 5).reduce((s, g) => s + g.min, 0) /
         Math.min(5, logs.length);
       if (avgMin < 14) return null; // rotation players only
+
+      // Filter out low-minute bench players who haven't played in >21 days,
+      // while keeping returning core rotation players (20+ min/g) up to 45d off!
+      if (daysSinceLastGame > 21 && avgMin < 20) return null;
+
+      // Core rotation player (20+ min) returning after 8+ days off (~3+ missed games)
+      const returningDaysOff =
+        avgMin >= 20 && daysSinceLastGame >= 8 ? daysSinceLastGame : undefined;
 
       const teammatesOut = teamOutMap.get(cand.teamId);
 
@@ -1291,6 +1314,7 @@ export async function buildNbaSlatePayload(
         teamLogo: teamMeta.teamLogo,
         gameId: teamMeta.gameId,
         gameState: teamMeta.gameState,
+        opponentId: teamMeta.opponentId,
         opponentAbbr: teamMeta.opponentAbbr,
         opponentLogo: teamMeta.opponentLogo,
         isHome: teamMeta.isHome,
@@ -1302,6 +1326,7 @@ export async function buildNbaSlatePayload(
           ? { spreadAbs: teamMeta.spreadAbs }
           : {}),
         ...(teammatesOut?.length ? { teammatesOut } : {}),
+        ...(returningDaysOff !== undefined ? { returningDaysOff } : {}),
         injuryStatus: cand.injuryStatus,
         avgMin: Number(avgMin.toFixed(1)),
         logs,
@@ -1315,14 +1340,45 @@ export async function buildNbaSlatePayload(
         ),
   ]);
 
+  const validRawPlayers = rawPlayers.filter(
+    (p): p is NonNullable<typeof p> => p !== null,
+  );
+
+  // Collect returning core rotation players per team (e.g. Steph Curry returning after 10+ days off)
+  const teamReturningMap = new Map<
+    string,
+    Array<{ name: string; daysOff: number }>
+  >();
+  for (const p of validRawPlayers) {
+    if (p.returningDaysOff !== undefined) {
+      const list = teamReturningMap.get(p.teamId) ?? [];
+      list.push({ name: p.name, daysOff: p.returningDaysOff });
+      teamReturningMap.set(p.teamId, list);
+    }
+  }
+  for (const g of games) {
+    const hRet = teamReturningMap.get(g.home.id);
+    const aRet = teamReturningMap.get(g.away.id);
+    if (hRet?.length) g.homeReturning = hRet;
+    if (aRet?.length) g.awayReturning = aRet;
+  }
+
   // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches (for pre games),
   // or saved pre-game snapshot + final box score (for post games).
   let anyLiveBookLines = false;
   const freshPregameSnapshot: PregameSnapshotMap = {};
 
-  const players = rawPlayers
-    .filter((p): p is NonNullable<typeof p> => p !== null)
-    .map((p) => {
+  const players = validRawPlayers.map((rawP) => {
+    const { opponentId, ...basePlayer } = rawP;
+    const teammatesReturning = (teamReturningMap.get(rawP.teamId) ?? []).filter(
+      (r) => r.name !== rawP.name,
+    );
+    const opponentReturning = teamReturningMap.get(opponentId) ?? [];
+    const p = {
+      ...basePlayer,
+      ...(teammatesReturning.length > 0 ? { teammatesReturning } : {}),
+      ...(opponentReturning.length > 0 ? { opponentReturning } : {}),
+    };
       if (p.gameState !== "pre") {
         const snapshotLines = savedPregameLines[p.id];
         const todayResult =

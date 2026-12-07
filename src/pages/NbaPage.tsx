@@ -947,7 +947,7 @@ export function NbaPage() {
           </div>
         ) : null}
 
-        {/* By Game Injury Report */}
+        {/* By Game Injury & Lineup Report */}
         {view === "games" && !selectedPlayer ? (() => {
           const activeGame = games.find((g) => g.id === activeGameIdForTab);
           if (!activeGame) return null;
@@ -955,7 +955,9 @@ export function NbaPage() {
             (activeGame.awayOut?.length ?? 0) > 0 ||
             (activeGame.homeOut?.length ?? 0) > 0 ||
             (activeGame.awayQuestionable?.length ?? 0) > 0 ||
-            (activeGame.homeQuestionable?.length ?? 0) > 0;
+            (activeGame.homeQuestionable?.length ?? 0) > 0 ||
+            (activeGame.awayReturning?.length ?? 0) > 0 ||
+            (activeGame.homeReturning?.length ?? 0) > 0;
           if (!hasAny) return null;
 
           return (
@@ -965,11 +967,13 @@ export function NbaPage() {
                   team: activeGame.away,
                   out: activeGame.awayOut ?? [],
                   q: activeGame.awayQuestionable ?? [],
+                  ret: activeGame.awayReturning ?? [],
                 },
                 {
                   team: activeGame.home,
                   out: activeGame.homeOut ?? [],
                   q: activeGame.homeQuestionable ?? [],
+                  ret: activeGame.homeReturning ?? [],
                 },
               ].map((side) => (
                 <div key={side.team.id} className="space-y-1">
@@ -979,8 +983,16 @@ export function NbaPage() {
                       alt={side.team.abbr}
                       className="h-4 w-4 object-contain"
                     />
-                    <span>{side.team.abbr} Injury Report</span>
+                    <span>{side.team.abbr} Lineup &amp; Injury Report</span>
                   </div>
+                  {side.ret.length > 0 ? (
+                    <p className="font-mono text-[11px] font-semibold text-[#06b6d4]">
+                      RETURNING:{" "}
+                      {side.ret
+                        .map((r) => `${r.name} (${r.daysOff}d off)`)
+                        .join(", ")}
+                    </p>
+                  ) : null}
                   {side.out.length > 0 ? (
                     <p className="font-mono text-[11px] text-[#ef4444]">
                       OUT: {side.out.join(", ")}
@@ -991,9 +1003,11 @@ export function NbaPage() {
                       GTD/Q: {side.q.join(", ")}
                     </p>
                   ) : null}
-                  {side.out.length === 0 && side.q.length === 0 ? (
+                  {side.ret.length === 0 &&
+                  side.out.length === 0 &&
+                  side.q.length === 0 ? (
                     <p className="font-mono text-[11px] text-muted">
-                      No reported injuries
+                      No reported injuries or returns
                     </p>
                   ) : null}
                 </div>

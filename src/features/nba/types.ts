@@ -87,6 +87,11 @@ export interface NbaTeamInfo {
   score: string;
 }
 
+export interface ReturningPlayerInfo {
+  name: string;
+  daysOff: number;
+}
+
 export interface NbaGameSummary {
   id: string;
   date: string;
@@ -104,6 +109,8 @@ export interface NbaGameSummary {
   awayOut?: string[];
   homeQuestionable?: string[];
   awayQuestionable?: string[];
+  homeReturning?: ReturningPlayerInfo[];
+  awayReturning?: ReturningPlayerInfo[];
 }
 
 export interface TodayGameResult {
@@ -141,6 +148,9 @@ export interface NbaPlayerSlateData {
   gameTotal?: number;
   spreadAbs?: number;
   teammatesOut?: string[];
+  returningDaysOff?: number;
+  teammatesReturning?: ReturningPlayerInfo[];
+  opponentReturning?: ReturningPlayerInfo[];
   bookLines?: Partial<Record<NbaStatKey, number>>;
   bookMatches?: Partial<Record<NbaStatKey, StatBookMatches>>;
   todayResult?: TodayGameResult;
