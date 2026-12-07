@@ -233,9 +233,10 @@ export function buildFanDuelSlipUrl(
 }
 
 /**
- * Builds a DraftKings deep link with outcome IDs joined by "+".
+ * Builds a DraftKings deep link with outcome IDs joined by comma ",".
  * Each individual outcome ID is percent-encoded (DK IDs contain "#" characters),
- * while the "+" separator between outcomes is left unencoded.
+ * while the "," separator between outcomes is left unencoded.
+ * Always routes via /event/<eventId>?outcomes=... so DK's betslip loader attaches.
  * Returns null if ANY leg is missing a valid DraftKings match (never half-matches).
  */
 export function buildDraftKingsSlipUrl(
@@ -254,17 +255,11 @@ export function buildDraftKingsSlipUrl(
     matched.push(dk);
   }
 
-  const uniqueEvents = new Set(matched.map((m) => m.eventId));
   const encodedOutcomes = matched
     .map((m) => encodeURIComponent(m.outcomeId))
-    .join("+");
-
-  if (uniqueEvents.size === 1) {
-    const eventId = matched[0].eventId;
-    return `https://sportsbook.draftkings.com/event/${encodeURIComponent(eventId)}?outcomes=${encodedOutcomes}`;
-  }
-
-  return `https://sportsbook.draftkings.com/leagues/basketball/nba?outcomes=${encodedOutcomes}`;
+    .join(",");
+  const eventId = matched[0].eventId;
+  return `https://sportsbook.draftkings.com/event/${encodeURIComponent(eventId)}?outcomes=${encodedOutcomes}`;
 }
 
 // ---------------------------------------------------------------------------

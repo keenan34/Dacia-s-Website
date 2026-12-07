@@ -145,7 +145,7 @@ describe("sportsbookLinks", () => {
     ).toBeNull();
   });
 
-  it("parses DraftKings selections and builds +-joined event URL with encoded # IDs", () => {
+  it("parses DraftKings selections and builds comma-joined event URL with encoded # IDs", () => {
     const parsed = parseDraftKingsMarkets(REAL_DK_MARKETS, REAL_DK_SELECTIONS);
     const gillespie = parsed.get("collin gillespie")?.PTS?.over?.draftkings;
     const luka = parsed.get("luka doncic")?.PTS?.under?.draftkings;
@@ -159,7 +159,7 @@ describe("sportsbookLinks", () => {
       { draftkings: luka, line: 31.5 },
     ]);
     expect(url).toBe(
-      "https://sportsbook.draftkings.com/event/35139492?outcomes=0QA395666908%232395370819_13L42648Q11964356459Q20+0QA395665144%232395370999_13L42648Q11964356459Q20",
+      "https://sportsbook.draftkings.com/event/35139492?outcomes=0QA395666908%232395370819_13L42648Q11964356459Q20,0QA395665144%232395370999_13L42648Q11964356459Q20",
     );
 
     // Never half-match
