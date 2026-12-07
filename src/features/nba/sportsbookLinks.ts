@@ -4,6 +4,7 @@ export interface FanDuelLegMatch {
   marketId: string; // e.g. "42.631380433" (shared) or "717.201483720" (state)
   selectionId: string; // e.g. "12257187"
   line: number;
+  odds?: number; // American odds integer, e.g. -112 or 105
   isStateOnly: boolean; // true if marketId does NOT start with "42."
 }
 
@@ -11,6 +12,63 @@ export interface DraftKingsLegMatch {
   eventId: string;
   outcomeId: string; // e.g. "0QA395666908#2395370819_13L42648Q11964356459Q20"
   line: number;
+  odds?: number; // American odds integer, e.g. -107 or 115
+}
+
+export function parseAmericanOdds(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw !== 0) {
+    return Math.round(raw);
+  }
+  if (typeof raw === "string") {
+    const cleaned = raw.replace(/\u2212/g, "-").trim();
+    if (/^even$/i.test(cleaned)) return 100;
+    const n = Number.parseInt(cleaned, 10);
+    if (Number.isFinite(n) && n !== 0) return n;
+  }
+  return undefined;
+}
+
+export function formatAmericanOdds(odds: number): string {
+  return odds > 0 ? `+${odds}` : String(odds);
+}
+
+export function americanToDecimal(odds: number): number {
+  if (odds > 0) return 1 + odds / 100;
+  return 1 + 100 / Math.abs(odds);
+}
+
+export function decimalToAmerican(decimal: number): number {
+  if (decimal >= 2) {
+    return Math.round((decimal - 1) * 100);
+  }
+  if (decimal <= 1.01) return -10000;
+  return Math.round(-100 / (decimal - 1));
+}
+
+export function computeParlayOdds(americanOddsList: number[]): number | null {
+  if (americanOddsList.length === 0) return null;
+  if (americanOddsList.length === 1) return americanOddsList[0];
+  const combinedDecimal = americanOddsList.reduce(
+    (acc, o) => acc * americanToDecimal(o),
+    1,
+  );
+  return decimalToAmerican(combinedDecimal);
+}
+
+/**
+ * Laplace-smoothed fair American odds projected from a player's recent hit rate.
+ * Uses (hits + 0.5) / (total + 1) so 10/10 or 0/10 stay bounded and sensible.
+ */
+export function computeProjectedFairOdds(
+  hits: number,
+  total: number,
+): number | null {
+  if (total <= 0) return null;
+  const p = (hits + 0.5) / (total + 1);
+  if (p >= 0.5) {
+    return Math.round(-(p / (1 - p)) * 100);
+  }
+  return Math.round(((1 - p) / p) * 100);
 }
 
 export interface BookLegMatches {
@@ -132,6 +190,9 @@ export interface FanDuelRawMarket {
     selectionId?: number | string;
     runnerName?: string;
     handicap?: number;
+    winRunnerOdds?: {
+      americanDisplayOdds?: { americanOddsInt?: number; americanOdds?: number };
+    };
   }>;
 }
 
@@ -235,12 +296,17 @@ export function parseFanDuelEventMarkets(
 
       // Prefer a 42. shared ID over a state-only ID if we see duplicates
       if (!existing || (existing.isStateOnly && !resolved.isStateOnly)) {
+        const odds = parseAmericanOdds(
+          runner.winRunnerOdds?.americanDisplayOdds?.americanOddsInt ??
+            runner.winRunnerOdds?.americanDisplayOdds?.americanOdds,
+        );
         byDir[direction] = {
           ...byDir[direction],
           fanduel: {
             marketId: resolved.marketId,
             selectionId: selId,
             line,
+            ...(odds !== undefined ? { odds } : {}),
             isStateOnly: resolved.isStateOnly,
           },
         };
@@ -271,6 +337,7 @@ export interface DraftKingsRawSelection {
   label?: string;
   outcomeType?: string;
   points?: number;
+  displayOdds?: { american?: string | number };
   tags?: string[];
   participants?: Array<{ name?: string; type?: string }>;
 }
@@ -342,12 +409,14 @@ export function parseDraftKingsMarkets(
     const existing = byDir[direction]?.draftkings;
 
     if (!existing || isMain) {
+      const odds = parseAmericanOdds(sel.displayOdds?.american);
       byDir[direction] = {
         ...byDir[direction],
         draftkings: {
           eventId: mInfo.eventId,
           outcomeId: sel.id,
           line,
+          ...(odds !== undefined ? { odds } : {}),
         },
       };
       byStat[mInfo.stat] = byDir;

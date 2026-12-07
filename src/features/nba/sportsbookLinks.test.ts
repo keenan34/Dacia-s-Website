@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
+  computeParlayOdds,
+  computeProjectedFairOdds,
+  formatAmericanOdds,
+  parseAmericanOdds,
   parseDraftKingsMarkets,
   parseFanDuelEventMarkets,
   type DraftKingsRawMarket,
@@ -160,5 +164,21 @@ describe("sportsbookLinks", () => {
     expect(
       buildDraftKingsSlipUrl([{ draftkings: gillespie, line: 11.5 }]),
     ).toBeNull();
+  });
+
+  it("parses American odds (including Unicode minus) and computes parlay + fair odds", () => {
+    expect(parseAmericanOdds("−107")).toBe(-107);
+    expect(parseAmericanOdds("+115")).toBe(115);
+    expect(parseAmericanOdds(-112)).toBe(-112);
+    expect(formatAmericanOdds(115)).toBe("+115");
+    expect(formatAmericanOdds(-107)).toBe("-107");
+
+    // Standard 2-leg -110 / -110 parlay is +264
+    expect(computeParlayOdds([-110, -110])).toBe(264);
+    expect(computeParlayOdds([-115])).toBe(-115);
+
+    // 8/10 hit rate projects negative (favorite) fair odds; 2/10 projects positive (underdog)
+    expect(computeProjectedFairOdds(8, 10)!).toBeLessThan(-200);
+    expect(computeProjectedFairOdds(2, 10)!).toBeGreaterThan(200);
   });
 });

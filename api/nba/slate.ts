@@ -448,6 +448,7 @@ interface FanDuelLegMatch {
   marketId: string;
   selectionId: string;
   line: number;
+  odds?: number;
   isStateOnly: boolean;
 }
 
@@ -455,6 +456,20 @@ interface DraftKingsLegMatch {
   eventId: string;
   outcomeId: string;
   line: number;
+  odds?: number;
+}
+
+function parseAmericanOdds(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw !== 0) {
+    return Math.round(raw);
+  }
+  if (typeof raw === "string") {
+    const cleaned = raw.replace(/\u2212/g, "-").trim();
+    if (/^even$/i.test(cleaned)) return 100;
+    const n = Number.parseInt(cleaned, 10);
+    if (Number.isFinite(n) && n !== 0) return n;
+  }
+  return undefined;
 }
 
 interface BookLegMatches {
@@ -477,6 +492,9 @@ interface FanDuelRawMarket {
     selectionId?: number | string;
     runnerName?: string;
     handicap?: number;
+    winRunnerOdds?: {
+      americanDisplayOdds?: { americanOddsInt?: number; americanOdds?: number };
+    };
   }>;
 }
 
@@ -613,12 +631,17 @@ async function fetchFanDuelBookMatches(
         const existing = byDir[direction]?.fanduel;
 
         if (!existing || (existing.isStateOnly && !resolved.isStateOnly)) {
+          const odds = parseAmericanOdds(
+            runner.winRunnerOdds?.americanDisplayOdds?.americanOddsInt ??
+              runner.winRunnerOdds?.americanDisplayOdds?.americanOdds,
+          );
           byDir[direction] = {
             ...byDir[direction],
             fanduel: {
               marketId: resolved.marketId,
               selectionId: selId,
               line,
+              ...(odds !== undefined ? { odds } : {}),
               isStateOnly: resolved.isStateOnly,
             },
           };
@@ -666,6 +689,7 @@ async function fetchDraftKingsBookMatches(): Promise<
       label?: string;
       outcomeType?: string;
       points?: number;
+      displayOdds?: { american?: string | number };
       tags?: string[];
       participants?: Array<{ name?: string; type?: string }>;
     }>;
@@ -706,12 +730,14 @@ async function fetchDraftKingsBookMatches(): Promise<
     const existing = byDir[direction]?.draftkings;
 
     if (!existing || isMain) {
+      const odds = parseAmericanOdds(sel.displayOdds?.american);
       byDir[direction] = {
         ...byDir[direction],
         draftkings: {
           eventId: mInfo.eventId,
           outcomeId: sel.id,
           line,
+          ...(odds !== undefined ? { odds } : {}),
         },
       };
       byStat[mInfo.stat] = byDir;

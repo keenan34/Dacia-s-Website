@@ -3,6 +3,8 @@ import { useState } from "react";
 import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
+  computeProjectedFairOdds,
+  formatAmericanOdds,
 } from "./sportsbookLinks";
 import type { EvaluatedProp } from "./types";
 
@@ -46,6 +48,17 @@ export function PropCard({
     { draftkings: bookMatch?.draftkings, line },
   ]);
   const gameStarted = (player.gameState ?? "pre") !== "pre";
+
+  const fdOdds =
+    fdResult && bookMatch?.fanduel?.odds !== undefined
+      ? bookMatch.fanduel.odds
+      : undefined;
+  const dkOdds =
+    dkUrl && bookMatch?.draftkings?.odds !== undefined
+      ? bookMatch.draftkings.odds
+      : undefined;
+  const liveBookOdds = dkOdds ?? fdOdds;
+  const projectedOdds = computeProjectedFairOdds(prop.l10Hits, prop.l10Total);
 
   return (
     <article className="flex flex-col justify-between gap-4 border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong">
@@ -146,6 +159,21 @@ export function PropCard({
           <span className="font-mono text-xs font-semibold text-accent">
             {stat}
           </span>
+          {liveBookOdds !== undefined ? (
+            <span
+              className="font-mono text-xs font-semibold tabular-nums text-text"
+              title="Live sportsbook American odds"
+            >
+              {formatAmericanOdds(liveBookOdds)}
+            </span>
+          ) : projectedOdds !== null ? (
+            <span
+              className="font-mono text-[11px] tabular-nums text-muted"
+              title="Projected fair odds from L10 hit rate"
+            >
+              Proj {formatAmericanOdds(projectedOdds)}
+            </span>
+          ) : null}
           <span className="font-mono text-[10px] text-muted">
             {prop.isCustomLine
               ? "Custom"
@@ -324,6 +352,9 @@ export function PropCard({
                     className="flex min-h-[34px] items-center justify-center gap-1 border border-[#1493ff] bg-[#1493ff] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
                   >
                     Open in FanDuel
+                    {fdOdds !== undefined
+                      ? ` (${formatAmericanOdds(fdOdds)})`
+                      : ""}
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 )
@@ -346,6 +377,9 @@ export function PropCard({
                     className="flex min-h-[34px] items-center justify-center gap-1 border border-[#53d337] bg-[#53d337] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-bg transition-opacity hover:opacity-90"
                   >
                     Open in DraftKings
+                    {dkOdds !== undefined
+                      ? ` (${formatAmericanOdds(dkOdds)})`
+                      : ""}
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
                 )

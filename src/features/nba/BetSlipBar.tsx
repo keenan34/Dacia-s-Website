@@ -12,6 +12,9 @@ import { useState } from "react";
 import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
+  computeParlayOdds,
+  computeProjectedFairOdds,
+  formatAmericanOdds,
 } from "./sportsbookLinks";
 import type { SlipLeg } from "./types";
 
@@ -50,6 +53,46 @@ export function BetSlipBar({
   const dkUrl = buildDraftKingsSlipUrl(
     legs.map((l) => ({ draftkings: l.bookMatches?.draftkings, line: l.line })),
   );
+
+  // Projected combined slip odds (from real FD/DK leg odds when available, else L10 fair projection)
+  const fdLegOdds = legs
+    .map((l) =>
+      l.bookMatches?.fanduel &&
+      Math.abs(l.bookMatches.fanduel.line - l.line) <= 0.001
+        ? l.bookMatches.fanduel.odds
+        : undefined,
+    )
+    .filter((o): o is number => typeof o === "number");
+  const dkLegOdds = legs
+    .map((l) =>
+      l.bookMatches?.draftkings &&
+      Math.abs(l.bookMatches.draftkings.line - l.line) <= 0.001
+        ? l.bookMatches.draftkings.odds
+        : undefined,
+    )
+    .filter((o): o is number => typeof o === "number");
+
+  const fdParlayOdds =
+    fdLegOdds.length === legs.length ? computeParlayOdds(fdLegOdds) : null;
+  const dkParlayOdds =
+    dkLegOdds.length === legs.length ? computeParlayOdds(dkLegOdds) : null;
+
+  const fallbackLegOdds = legs
+    .map((l) => {
+      const bookOdd =
+        (l.bookMatches?.draftkings &&
+        Math.abs(l.bookMatches.draftkings.line - l.line) <= 0.001
+          ? l.bookMatches.draftkings.odds
+          : undefined) ??
+        (l.bookMatches?.fanduel &&
+        Math.abs(l.bookMatches.fanduel.line - l.line) <= 0.001
+          ? l.bookMatches.fanduel.odds
+          : undefined);
+      return bookOdd ?? computeProjectedFairOdds(l.l5Hits, l.l5Total) ?? -110;
+    });
+  const projectedSlipOdds =
+    dkParlayOdds ?? fdParlayOdds ?? computeParlayOdds(fallbackLegOdds);
+  const isBookParlayOdds = dkParlayOdds !== null || fdParlayOdds !== null;
 
   async function copySlipToClipboard() {
     try {
@@ -163,6 +206,9 @@ export function BetSlipBar({
           >
             <span className="inline-flex shrink-0 items-center gap-1.5 bg-accent px-2.5 py-1 font-mono text-xs font-semibold text-accent-text">
               {legs.length} {legs.length === 1 ? "Leg" : "Legs"}
+              {projectedSlipOdds !== null
+                ? ` · ${isBookParlayOdds ? "" : "~"}${formatAmericanOdds(projectedSlipOdds)}`
+                : ""}
             </span>
             <div className="min-w-0">
               <p className="truncate text-xs font-medium text-text">
