@@ -127,7 +127,7 @@ describe("sportsbookLinks", () => {
       { fanduel: brooks, line: 21.5 },
     ]);
     expect(multi).toEqual({
-      url: "https://sportsbook.fanduel.com/addToBetslip?marketId[0]=42.631380433&selectionId[0]=12257187&marketId[1]=717.201382409&selectionId[1]=12798648",
+      url: "https://account.sportsbook.fanduel.com/sportsbook/addToBetslip?marketId[0]=42.631380433&selectionId[0]=12257187&marketId[1]=717.201382409&selectionId[1]=12798648",
       hasStateOnlyLeg: true,
     });
 

@@ -227,7 +227,7 @@ export function buildFanDuelSlipUrl(
     .join("&");
 
   return {
-    url: `https://sportsbook.fanduel.com/addToBetslip?${q}`,
+    url: `https://account.sportsbook.fanduel.com/sportsbook/addToBetslip?${q}`,
     hasStateOnlyLeg,
   };
 }
