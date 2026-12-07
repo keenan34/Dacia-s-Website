@@ -5,6 +5,7 @@ const LOCAL_KEY = "nba_tracked_slips_v1";
 
 interface TrackedSlipRow {
   id: string;
+  user_id: string;
   slate_date: string;
   projected_odds: number | null;
   legs: TrackedSlipLeg[];
@@ -30,11 +31,14 @@ export function saveLocalTrackedSlips(slips: TrackedSlip[]): void {
   }
 }
 
-export async function fetchTrackedSlips(): Promise<TrackedSlip[] | null> {
-  if (!supabase) return null;
+export async function fetchTrackedSlips(
+  userId: string,
+): Promise<TrackedSlip[] | null> {
+  if (!supabase || !userId) return null;
   const { data, error } = await supabase
     .from("nba_tracked_slips")
-    .select("id, slate_date, projected_odds, legs, created_at")
+    .select("id, user_id, slate_date, projected_odds, legs, created_at")
+    .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(100);
 
@@ -48,11 +52,15 @@ export async function fetchTrackedSlips(): Promise<TrackedSlip[] | null> {
   }));
 }
 
-export async function upsertTrackedSlip(slip: TrackedSlip): Promise<boolean> {
-  if (!supabase) return false;
+export async function upsertTrackedSlip(
+  userId: string,
+  slip: TrackedSlip,
+): Promise<boolean> {
+  if (!supabase || !userId) return false;
   const { error } = await supabase.from("nba_tracked_slips").upsert(
     {
       id: slip.id,
+      user_id: userId,
       slate_date: slip.slateDate,
       projected_odds: slip.projectedOdds,
       legs: slip.legs,
@@ -63,11 +71,15 @@ export async function upsertTrackedSlip(slip: TrackedSlip): Promise<boolean> {
   return !error;
 }
 
-export async function deleteTrackedSlip(id: string): Promise<boolean> {
-  if (!supabase) return false;
+export async function deleteTrackedSlip(
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  if (!supabase || !userId) return false;
   const { error } = await supabase
     .from("nba_tracked_slips")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .eq("user_id", userId);
   return !error;
 }

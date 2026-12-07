@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/features/auth/AuthContext";
 import { BetSlipBar } from "@/features/nba/BetSlipBar";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard } from "@/features/nba/PropCard";
@@ -87,6 +88,8 @@ async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
 }
 
 export function NbaPage() {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
   const [view, setView] = useState<"hot" | "games" | "tracked">("hot");
   const [direction, setDirection] = useState<PropDirection>("over");
@@ -114,26 +117,32 @@ export function NbaPage() {
     loadLocalTrackedSlips(),
   );
 
-  // Sync tracked slips from Supabase on mount
+  // Sync tracked slips with the signed-in user's Supabase account (auto-uploads any unsynced local slips)
   useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
-    void fetchTrackedSlips().then((remote) => {
+    void fetchTrackedSlips(userId).then((remote) => {
       if (cancelled || !remote) return;
-      setTrackedSlips((prev) => {
-        const byId = new Map<string, TrackedSlip>();
-        for (const s of prev) byId.set(s.id, s);
-        for (const s of remote) byId.set(s.id, s);
-        const merged = Array.from(byId.values()).sort((a, b) =>
-          b.createdAt.localeCompare(a.createdAt),
-        );
-        saveLocalTrackedSlips(merged);
-        return merged;
-      });
+      const remoteIds = new Set(remote.map((s) => s.id));
+      const local = loadLocalTrackedSlips();
+      const missingRemote = local.filter((s) => !remoteIds.has(s.id));
+      for (const s of missingRemote) {
+        void upsertTrackedSlip(userId, s);
+      }
+
+      const byId = new Map<string, TrackedSlip>();
+      for (const s of local) byId.set(s.id, s);
+      for (const s of remote) byId.set(s.id, s);
+      const merged = Array.from(byId.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      saveLocalTrackedSlips(merged);
+      setTrackedSlips(merged);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     saveLocalTrackedSlips(trackedSlips);
@@ -499,10 +508,12 @@ export function NbaPage() {
       return anyChanged ? next : prev;
     });
 
-    for (const s of updatedToSync) {
-      void upsertTrackedSlip(s);
+    if (userId) {
+      for (const s of updatedToSync) {
+        void upsertTrackedSlip(userId, s);
+      }
     }
-  }, [rawPlayers, selectedIsoDate]);
+  }, [rawPlayers, selectedIsoDate, userId]);
 
   function handleTrackSlip(projectedOdds: number | null) {
     if (enrichedSlip.length === 0) return;
@@ -535,12 +546,16 @@ export function NbaPage() {
       }),
     };
     setTrackedSlips((prev) => [nextSlip, ...prev]);
-    void upsertTrackedSlip(nextSlip);
+    if (userId) {
+      void upsertTrackedSlip(userId, nextSlip);
+    }
   }
 
   function handleDeleteTrackedSlip(id: string) {
     setTrackedSlips((prev) => prev.filter((s) => s.id !== id));
-    void deleteTrackedSlip(id);
+    if (userId) {
+      void deleteTrackedSlip(userId, id);
+    }
   }
 
   return (
