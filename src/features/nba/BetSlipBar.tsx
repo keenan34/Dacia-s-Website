@@ -1,4 +1,5 @@
 import {
+  BookmarkPlus,
   Check,
   ChevronDown,
   ChevronUp,
@@ -22,6 +23,7 @@ interface BetSlipBarProps {
   legs: SlipLeg[];
   onRemoveLeg: (id: string) => void;
   onClearSlip: () => void;
+  onTrackSlip: (projectedOdds: number | null) => void;
 }
 
 function formatSlipText(legs: SlipLeg[]): string {
@@ -38,6 +40,7 @@ export function BetSlipBar({
   legs,
   onRemoveLeg,
   onClearSlip,
+  onTrackSlip,
 }: BetSlipBarProps) {
   const [expanded, setExpanded] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
@@ -241,6 +244,19 @@ export function BetSlipBar({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onTrackSlip(projectedSlipOdds);
+                setCopiedMsg("Slip saved to Tracked");
+                window.setTimeout(() => setCopiedMsg(null), 2200);
+              }}
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-accent bg-bg px-3 py-1.5 font-mono text-xs font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-text"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Track
+            </button>
+
             <button
               type="button"
               onClick={() => void copySlipToClipboard()}

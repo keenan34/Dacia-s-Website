@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  americanToImpliedProb,
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
   computeParlayOdds,
   computeProjectedFairOdds,
+  computeValueEdge,
   formatAmericanOdds,
   parseAmericanOdds,
   parseDraftKingsMarkets,
@@ -190,5 +192,19 @@ describe("sportsbookLinks", () => {
     })!;
     expect(skewedUnder).toBeGreaterThan(-200);
     expect(skewedUnder).toBeLessThan(-100);
+
+    // Implied probability & +Edge value calculation
+    expect(americanToImpliedProb(-110)).toBeCloseTo(0.5238, 3);
+    expect(americanToImpliedProb(120)).toBeCloseTo(0.4545, 3);
+    const edge = computeValueEdge({
+      hits: 8,
+      total: 10,
+      values: [28, 30, 27, 29, 31, 26, 28, 29, 22, 24],
+      line: 24.5,
+      direction: "over",
+      bookOdds: -110,
+      matchupGrade: "smash",
+    });
+    expect(edge!.edgePct).toBeGreaterThanOrEqual(15);
   });
 });

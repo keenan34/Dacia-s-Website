@@ -95,6 +95,15 @@ export interface NbaGameSummary {
   state: "pre" | "in" | "post";
   home: NbaTeamInfo;
   away: NbaTeamInfo;
+  overUnder?: number;
+  spreadDetails?: string;
+  spreadAbs?: number;
+  homeB2B?: boolean;
+  awayB2B?: boolean;
+  homeOut?: string[];
+  awayOut?: string[];
+  homeQuestionable?: string[];
+  awayQuestionable?: string[];
 }
 
 export interface TodayGameResult {
@@ -127,9 +136,38 @@ export interface NbaPlayerSlateData {
   injuryStatus: string | null;
   avgMin: number;
   logs: PlayerGameLog[]; // newest first (up to 10 pre-game logs)
+  h2hLogs?: PlayerGameLog[]; // season games vs tonight's opponent
+  isB2B?: boolean;
+  gameTotal?: number;
+  spreadAbs?: number;
+  teammatesOut?: string[];
   bookLines?: Partial<Record<NbaStatKey, number>>;
   bookMatches?: Partial<Record<NbaStatKey, StatBookMatches>>;
   todayResult?: TodayGameResult;
+}
+
+export interface TrackedSlipLeg {
+  id: string;
+  playerId: string;
+  playerName: string;
+  headshot: string;
+  teamAbbr: string;
+  opponentAbbr: string;
+  isHome: boolean;
+  stat: NbaStatKey;
+  direction: PropDirection;
+  line: number;
+  odds?: number;
+  grade?: "pending" | "hit" | "miss" | "dnp";
+  actualValue?: number;
+}
+
+export interface TrackedSlip {
+  id: string;
+  slateDate: string; // YYYY-MM-DD
+  createdAt: string;
+  projectedOdds: number | null;
+  legs: TrackedSlipLeg[];
 }
 
 export interface SlipLeg {

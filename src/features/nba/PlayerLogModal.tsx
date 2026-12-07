@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getStatValue } from "./streakEngine";
 import type { EvaluatedProp } from "./types";
 
@@ -9,8 +9,38 @@ interface PlayerLogModalProps {
   onClose: () => void;
 }
 
+type LogSplit = "all" | "venue" | "h2h";
+
 export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
   const { player, stat, line, direction } = prop;
+  const [split, setSplit] = useState<LogSplit>("all");
+
+  const visibleLogs = useMemo(() => {
+    if (split === "venue") {
+      return player.logs.filter((g) => g.isHome === player.isHome);
+    }
+    if (split === "h2h") {
+      return player.h2hLogs ?? [];
+    }
+    return player.logs;
+  }, [player.h2hLogs, player.isHome, player.logs, split]);
+
+  const splitSummary = useMemo(() => {
+    if (visibleLogs.length === 0) return null;
+    const vals = visibleLogs.map((g) => getStatValue(g, stat));
+    const hits = vals.filter((v) =>
+      direction === "over" ? v > line : v < line,
+    ).length;
+    const avg = Number(
+      (vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(1),
+    );
+    return {
+      hits,
+      total: visibleLogs.length,
+      pct: Math.round((hits / visibleLogs.length) * 100),
+      avg,
+    };
+  }, [direction, line, stat, visibleLogs]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -135,6 +165,51 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
           </div>
         ) : null}
 
+        {/* Split filter: All L10 | Home/Away | vs Opponent (H2H) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                { id: "all", label: `All L10 (${player.logs.length})` },
+                {
+                  id: "venue",
+                  label: `${player.isHome ? "Home" : "Away"} (${player.logs.filter((g) => g.isHome === player.isHome).length})`,
+                },
+                {
+                  id: "h2h",
+                  label: `vs ${player.opponentAbbr} (${player.h2hLogs?.length ?? 0})`,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSplit(tab.id)}
+                className={`cursor-pointer border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  split === tab.id
+                    ? "border-text bg-text text-bg font-semibold"
+                    : "border-border bg-bg text-muted hover:text-text"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {splitSummary ? (
+            <span className="font-mono text-xs tabular-nums text-muted">
+              <strong className="text-text">
+                {splitSummary.hits}/{splitSummary.total} ({splitSummary.pct}%)
+              </strong>{" "}
+              · {splitSummary.avg} avg
+            </span>
+          ) : (
+            <span className="font-mono text-xs text-muted">
+              No games in this split
+            </span>
+          )}
+        </div>
+
         {/* Mobile zero-scroll stacked game cards */}
         <div className="flex-1 space-y-2 overflow-y-auto sm:hidden">
           {player.todayResult && !player.todayResult.didNotPlay ? (() => {
@@ -207,7 +282,7 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
             );
           })() : null}
 
-          {player.logs.map((g) => {
+          {visibleLogs.map((g) => {
             const val = getStatValue(g, stat);
             const hit = direction === "over" ? val > line : val < line;
             return (
@@ -388,7 +463,7 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                   </tr>
                 );
               })() : null}
-              {player.logs.map((g) => {
+              {visibleLogs.map((g) => {
                 const val = getStatValue(g, stat);
                 const hit = direction === "over" ? val > line : val < line;
                 const cellClass = (col: typeof stat) =>

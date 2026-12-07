@@ -131,12 +131,13 @@ function extractLast10Logs(
   gl: EspnGamelogResponse | null,
   slateDateYyyymmdd: string,
   excludeGameIds: Set<string>,
+  opponentAbbrForH2h?: string,
 ) {
   const rawCols = Array.isArray(gl?.labels) && gl.labels.length > 0
     ? gl.labels
     : gl?.names;
   if (!gl || !Array.isArray(rawCols) || !Array.isArray(gl.seasonTypes)) {
-    return [];
+    return { recent: [], h2h: [] };
   }
 
   const cols = rawCols.map((n) => n.toUpperCase());
@@ -154,15 +155,16 @@ function extractLast10Logs(
       n === "THREEPOINTFIELDGOALSMADE-THREEPOINTFIELDGOALSATTEMPTED",
   );
 
-  if (iPts === -1 || iReb === -1 || iAst === -1) return [];
+  if (iPts === -1 || iReb === -1 || iAst === -1) return { recent: [], h2h: [] };
 
   const slateMs = parseYyyymmddToUtcMs(slateDateYyyymmdd);
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const maxLogAgeMs = 60 * DAY_MS; // exclude prior season / stale logs
+  const maxLogAgeMs = 60 * DAY_MS; // exclude prior season / stale logs for L10
+  const maxH2hAgeMs = 180 * DAY_MS; // current season H2H window
   const maxInactiveMs = 21 * DAY_MS; // player must have played within last 3 weeks
 
   const eventsMeta = gl.events ?? {};
-  const rawLogs: Array<{
+  type LogRow = {
     gameId: string;
     date: string;
     opponent: string;
@@ -178,7 +180,9 @@ function extractLast10Logs(
     stl: number;
     blk: number;
     stocks: number;
-  }> = [];
+  };
+  const rawLogs: LogRow[] = [];
+  const h2hLogs: LogRow[] = [];
 
   for (const st of gl.seasonTypes) {
     for (const cat of st.categories ?? []) {
@@ -197,8 +201,16 @@ function extractLast10Logs(
 
         const gameMs = Date.parse(`${dateStr}T00:00:00Z`);
         if (!Number.isFinite(gameMs)) continue;
-        // Skip games older than 60 days or strictly after the requested slate date
-        if (slateMs - gameMs > maxLogAgeMs || gameMs - slateMs > DAY_MS) {
+        if (gameMs - slateMs > DAY_MS) continue;
+
+        const ageMs = slateMs - gameMs;
+        const oppAbbr = meta?.opponent?.abbreviation ?? "OPP";
+        const isH2hMatch =
+          Boolean(opponentAbbrForH2h) &&
+          oppAbbr.toUpperCase() === opponentAbbrForH2h?.toUpperCase() &&
+          ageMs <= maxH2hAgeMs;
+
+        if (ageMs > maxLogAgeMs && !isH2hMatch) {
           continue;
         }
 
@@ -208,9 +220,8 @@ function extractLast10Logs(
         const stl = iStl >= 0 ? parseNum(stats[iStl]) : 0;
         const blk = iBlk >= 0 ? parseNum(stats[iBlk]) : 0;
         const tpm = i3pt >= 0 ? parseMadeFromSplit(stats[i3pt]) : 0;
-        const oppAbbr = meta?.opponent?.abbreviation ?? "OPP";
 
-        rawLogs.push({
+        const row: LogRow = {
           gameId: ev.eventId,
           date: dateStr,
           opponent: oppAbbr,
@@ -226,7 +237,10 @@ function extractLast10Logs(
           stl,
           blk,
           stocks: stl + blk,
-        });
+        };
+
+        if (ageMs <= maxLogAgeMs) rawLogs.push(row);
+        if (isH2hMatch) h2hLogs.push(row);
       }
     }
   }
@@ -234,15 +248,16 @@ function extractLast10Logs(
   // Sort newest first and take up to 10 games
   rawLogs.sort((a, b) => b.date.localeCompare(a.date));
   const recent = rawLogs.slice(0, 10);
-  if (recent.length === 0) return [];
+  if (recent.length === 0) return { recent: [], h2h: [] };
 
   // Require the player's most recent game to be within the last 21 days
   const newestMs = Date.parse(`${recent[0].date}T00:00:00Z`);
   if (!Number.isFinite(newestMs) || slateMs - newestMs > maxInactiveMs) {
-    return [];
+    return { recent: [], h2h: [] };
   }
 
-  return recent;
+  h2hLogs.sort((a, b) => b.date.localeCompare(a.date));
+  return { recent, h2h: h2hLogs.slice(0, 6) };
 }
 
 type BookStatKey =
@@ -914,6 +929,14 @@ async function saveSupabasePregameSnapshot(
   }
 }
 
+function shiftYyyymmdd(yyyymmdd: string, deltaDays: number): string {
+  const y = Number(yyyymmdd.slice(0, 4));
+  const m = Number(yyyymmdd.slice(4, 6));
+  const d = Number(yyyymmdd.slice(6, 8));
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
 export async function buildNbaSlatePayload(
   requestedDate?: string,
   keys?: { propLineApiKey?: string; oddsApiKey?: string },
@@ -922,14 +945,20 @@ export async function buildNbaSlatePayload(
     requestedDate && /^\d{8}$/.test(requestedDate)
       ? requestedDate
       : formatTodayYyyymmdd();
+  const prevDate = shiftYyyymmdd(date, -1);
 
-  const sb = await fetchJson<{
+  interface EspnScoreboardResp {
     events?: Array<{
       id: string;
       date: string;
       shortName: string;
       status?: { type?: { shortDetail?: string; state?: "pre" | "in" | "post" } };
       competitions?: Array<{
+        odds?: Array<{
+          details?: string;
+          overUnder?: number;
+          spread?: number;
+        }>;
         competitors?: Array<{
           homeAway: "home" | "away";
           score?: string;
@@ -944,11 +973,61 @@ export async function buildNbaSlatePayload(
         }>;
       }>;
     }>;
-  }>(
-    `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`,
-  );
+  }
 
-  const games = [];
+  const [sb, prevSb] = await Promise.all([
+    fetchJson<EspnScoreboardResp>(
+      `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`,
+    ),
+    fetchJson<EspnScoreboardResp>(
+      `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${prevDate}`,
+      5000,
+    ),
+  ]);
+
+  // Teams that played yesterday are on a Back-to-Back (B2B)
+  const b2bTeamIds = new Set<string>();
+  for (const ev of prevSb?.events ?? []) {
+    for (const c of ev.competitions?.[0]?.competitors ?? []) {
+      if (c.team?.id) b2bTeamIds.add(c.team.id);
+    }
+  }
+
+  const games: Array<{
+    id: string;
+    date: string;
+    shortName: string;
+    statusDetail: string;
+    state: "pre" | "in" | "post";
+    home: {
+      id: string;
+      abbr: string;
+      name: string;
+      displayName: string;
+      logo: string;
+      record: string;
+      score: string;
+    };
+    away: {
+      id: string;
+      abbr: string;
+      name: string;
+      displayName: string;
+      logo: string;
+      record: string;
+      score: string;
+    };
+    overUnder?: number;
+    spreadDetails?: string;
+    spreadAbs?: number;
+    homeB2B?: boolean;
+    awayB2B?: boolean;
+    homeOut?: string[];
+    awayOut?: string[];
+    homeQuestionable?: string[];
+    awayQuestionable?: string[];
+  }> = [];
+
   const teamToGame = new Map<
     string,
     {
@@ -959,6 +1038,9 @@ export async function buildNbaSlatePayload(
       opponentAbbr: string;
       opponentLogo: string;
       isHome: boolean;
+      isB2B: boolean;
+      gameTotal?: number;
+      spreadAbs?: number;
     }
   >();
 
@@ -973,6 +1055,23 @@ export async function buildNbaSlatePayload(
     const awayLogo =
       awayComp.team.logo || teamLogoUrl(awayComp.team.abbreviation);
     const gameState: "pre" | "in" | "post" = ev.status?.type?.state ?? "pre";
+
+    const vegas = comp?.odds?.[0];
+    const overUnder =
+      typeof vegas?.overUnder === "number" && Number.isFinite(vegas.overUnder)
+        ? vegas.overUnder
+        : undefined;
+    const spreadDetails = vegas?.details?.trim() || undefined;
+    let spreadAbs: number | undefined;
+    if (typeof vegas?.spread === "number" && Number.isFinite(vegas.spread)) {
+      spreadAbs = Math.abs(vegas.spread);
+    } else if (spreadDetails) {
+      const m = spreadDetails.match(/([+-]?\d+(?:\.\d+)?)/);
+      if (m) spreadAbs = Math.abs(Number.parseFloat(m[1]));
+    }
+
+    const homeB2B = b2bTeamIds.has(homeComp.team.id);
+    const awayB2B = b2bTeamIds.has(awayComp.team.id);
 
     games.push({
       id: ev.id,
@@ -998,6 +1097,11 @@ export async function buildNbaSlatePayload(
         record: awayComp.records?.[0]?.summary ?? "",
         score: awayComp.score ?? "",
       },
+      ...(overUnder !== undefined ? { overUnder } : {}),
+      ...(spreadDetails ? { spreadDetails } : {}),
+      ...(spreadAbs !== undefined ? { spreadAbs } : {}),
+      ...(homeB2B ? { homeB2B } : {}),
+      ...(awayB2B ? { awayB2B } : {}),
     });
 
     teamToGame.set(homeComp.team.id, {
@@ -1008,6 +1112,9 @@ export async function buildNbaSlatePayload(
       opponentAbbr: awayComp.team.abbreviation,
       opponentLogo: awayLogo,
       isHome: true,
+      isB2B: homeB2B,
+      ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
+      ...(spreadAbs !== undefined ? { spreadAbs } : {}),
     });
 
     teamToGame.set(awayComp.team.id, {
@@ -1018,6 +1125,9 @@ export async function buildNbaSlatePayload(
       opponentAbbr: homeComp.team.abbreviation,
       opponentLogo: homeLogo,
       isHome: false,
+      isB2B: awayB2B,
+      ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
+      ...(spreadAbs !== undefined ? { spreadAbs } : {}),
     });
   }
 
@@ -1091,7 +1201,9 @@ export async function buildNbaSlatePayload(
     }
   }
 
-  // Include all active (non-Out) roster players so alphabetical order never drops late-alphabet stars
+  // Include all active (non-Out) roster players AND collect per-team injury lists
+  const teamOutMap = new Map<string, string[]>();
+  const teamQuestionableMap = new Map<string, string[]>();
   const candidates: Array<{
     id: string;
     name: string;
@@ -1103,31 +1215,62 @@ export async function buildNbaSlatePayload(
   }> = [];
 
   for (const r of rosters) {
-    const healthy = r.athletes.filter((a) => {
-      const inj = a.injuries?.[0]?.status?.toLowerCase() ?? "";
-      return inj !== "out";
-    });
-    for (const a of healthy) {
+    const outNames: string[] = [];
+    const qNames: string[] = [];
+
+    for (const a of r.athletes) {
+      const injRaw = a.injuries?.[0]?.status ?? "";
+      const inj = injRaw.toLowerCase();
+      if (inj === "out") {
+        outNames.push(a.displayName);
+        continue;
+      }
+      if (inj.includes("question") || inj.includes("day-to-day") || inj.includes("doubt")) {
+        qNames.push(a.displayName);
+      }
       candidates.push({
         id: a.id,
         name: a.displayName,
         position: a.position?.abbreviation ?? "",
         jersey: a.jersey ?? "",
         headshot: a.headshot?.href || playerHeadshotUrl(a.id),
-        injuryStatus: a.injuries?.[0]?.status ?? null,
+        injuryStatus: injRaw || null,
         teamId: r.teamId,
       });
     }
+
+    if (outNames.length > 0) teamOutMap.set(r.teamId, outNames);
+    if (qNames.length > 0) teamQuestionableMap.set(r.teamId, qNames);
+  }
+
+  // Attach injury lists to each game summary for By Game Injury Report
+  for (const g of games) {
+    const hOut = teamOutMap.get(g.home.id);
+    const aOut = teamOutMap.get(g.away.id);
+    const hQ = teamQuestionableMap.get(g.home.id);
+    const aQ = teamQuestionableMap.get(g.away.id);
+    if (hOut?.length) g.homeOut = hOut;
+    if (aOut?.length) g.awayOut = aOut;
+    if (hQ?.length) g.homeQuestionable = hQ;
+    if (aQ?.length) g.awayQuestionable = aQ;
   }
 
   // Fetch ESPN L10 gamelogs + FanDuel event markets (only if upcoming games exist) concurrently
   const [rawPlayers, fdMatchesMap] = await Promise.all([
     mapWithConcurrency(candidates, 24, async (cand) => {
+      const teamMeta = teamToGame.get(cand.teamId);
+      if (!teamMeta) return null;
+
       const gl = await fetchJson<EspnGamelogResponse>(
         `https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/${cand.id}/gamelog`,
         7000,
       );
-      const logs = extractLast10Logs(gl, date, slateGameIds);
+      const { recent: logs, h2h: h2hLogs } = extractLast10Logs(
+        gl,
+        date,
+        slateGameIds,
+        teamMeta.opponentAbbr,
+      );
       if (logs.length < 3) return null;
 
       const avgMin =
@@ -1135,8 +1278,7 @@ export async function buildNbaSlatePayload(
         Math.min(5, logs.length);
       if (avgMin < 14) return null; // rotation players only
 
-      const teamMeta = teamToGame.get(cand.teamId);
-      if (!teamMeta) return null;
+      const teammatesOut = teamOutMap.get(cand.teamId);
 
       return {
         id: cand.id,
@@ -1152,9 +1294,18 @@ export async function buildNbaSlatePayload(
         opponentAbbr: teamMeta.opponentAbbr,
         opponentLogo: teamMeta.opponentLogo,
         isHome: teamMeta.isHome,
+        ...(teamMeta.isB2B ? { isB2B: true } : {}),
+        ...(teamMeta.gameTotal !== undefined
+          ? { gameTotal: teamMeta.gameTotal }
+          : {}),
+        ...(teamMeta.spreadAbs !== undefined
+          ? { spreadAbs: teamMeta.spreadAbs }
+          : {}),
+        ...(teammatesOut?.length ? { teammatesOut } : {}),
         injuryStatus: cand.injuryStatus,
         avgMin: Number(avgMin.toFixed(1)),
         logs,
+        ...(h2hLogs.length > 0 ? { h2hLogs } : {}),
       };
     }),
     hasUpcomingGames

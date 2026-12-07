@@ -5,6 +5,7 @@ import {
   Flame,
   RefreshCw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -22,9 +23,21 @@ import {
 } from "@/features/nba/storage";
 import {
   fetchDraftKingsBrowserMatches,
+  formatAmericanOdds,
   normalizePlayerName,
 } from "@/features/nba/sportsbookLinks";
-import { evaluateProp, rankHottestProps } from "@/features/nba/streakEngine";
+import {
+  evaluateProp,
+  getStatValue,
+  rankHottestProps,
+} from "@/features/nba/streakEngine";
+import {
+  deleteTrackedSlip,
+  fetchTrackedSlips,
+  loadLocalTrackedSlips,
+  saveLocalTrackedSlips,
+  upsertTrackedSlip,
+} from "@/features/nba/trackerSync";
 import {
   NBA_STATS,
   type EvaluatedProp,
@@ -34,6 +47,7 @@ import {
   type NbaStatKey,
   type PropDirection,
   type SlipLeg,
+  type TrackedSlip,
 } from "@/features/nba/types";
 
 function getCentralTodayIso(): string {
@@ -72,7 +86,7 @@ async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
 
 export function NbaPage() {
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
-  const [view, setView] = useState<"hot" | "games">("hot");
+  const [view, setView] = useState<"hot" | "games" | "tracked">("hot");
   const [direction, setDirection] = useState<PropDirection>("over");
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
@@ -91,6 +105,34 @@ export function NbaPage() {
     loadCustomLines(selectedIsoDate),
   );
   const [slip, setSlip] = useState<SlipLeg[]>(() => loadSlip(selectedIsoDate));
+  const [trackedSlips, setTrackedSlips] = useState<TrackedSlip[]>(() =>
+    loadLocalTrackedSlips(),
+  );
+
+  // Sync tracked slips from Supabase on mount
+  useEffect(() => {
+    let cancelled = false;
+    void fetchTrackedSlips().then((remote) => {
+      if (cancelled || !remote) return;
+      setTrackedSlips((prev) => {
+        const byId = new Map<string, TrackedSlip>();
+        for (const s of prev) byId.set(s.id, s);
+        for (const s of remote) byId.set(s.id, s);
+        const merged = Array.from(byId.values()).sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        );
+        saveLocalTrackedSlips(merged);
+        return merged;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    saveLocalTrackedSlips(trackedSlips);
+  }, [trackedSlips]);
 
   useEffect(() => {
     setCustomLines(loadCustomLines(selectedIsoDate));
@@ -408,6 +450,88 @@ export function NbaPage() {
     [playersById, slip],
   );
 
+  // Auto-grade tracked slips for the currently loaded slate when final box scores arrive
+  useEffect(() => {
+    if (rawPlayers.length === 0) return;
+    const byId = new Map(rawPlayers.map((p) => [p.id, p]));
+    let anyChanged = false;
+    const updatedToSync: TrackedSlip[] = [];
+
+    setTrackedSlips((prev) => {
+      const next = prev.map((ts) => {
+        if (ts.slateDate !== selectedIsoDate) return ts;
+        let slipChanged = false;
+        const nextLegs = ts.legs.map((leg) => {
+          if (leg.grade && leg.grade !== "pending") return leg;
+          const p = byId.get(leg.playerId);
+          const tr = p?.todayResult;
+          if (!tr) return leg;
+
+          slipChanged = true;
+          if (tr.didNotPlay || tr.min <= 0) {
+            return { ...leg, grade: "dnp" as const, actualValue: 0 };
+          }
+          const val = getStatValue(tr, leg.stat);
+          const hit = leg.direction === "over" ? val > leg.line : val < leg.line;
+          return {
+            ...leg,
+            grade: (hit ? "hit" : "miss") as "hit" | "miss",
+            actualValue: val,
+          };
+        });
+        if (!slipChanged) return ts;
+        anyChanged = true;
+        const updatedSlip = { ...ts, legs: nextLegs };
+        updatedToSync.push(updatedSlip);
+        return updatedSlip;
+      });
+      return anyChanged ? next : prev;
+    });
+
+    for (const s of updatedToSync) {
+      void upsertTrackedSlip(s);
+    }
+  }, [rawPlayers, selectedIsoDate]);
+
+  function handleTrackSlip(projectedOdds: number | null) {
+    if (enrichedSlip.length === 0) return;
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `slip-${Date.now()}`;
+    const nextSlip: TrackedSlip = {
+      id,
+      slateDate: selectedIsoDate,
+      createdAt: new Date().toISOString(),
+      projectedOdds,
+      legs: enrichedSlip.map((leg) => {
+        const liveOdds =
+          leg.bookMatches?.draftkings?.odds ?? leg.bookMatches?.fanduel?.odds;
+        return {
+          id: leg.id,
+          playerId: leg.playerId,
+          playerName: leg.playerName,
+          headshot: leg.headshot,
+          teamAbbr: leg.teamAbbr,
+          opponentAbbr: leg.opponentAbbr,
+          isHome: leg.isHome,
+          stat: leg.stat,
+          direction: leg.direction,
+          line: leg.line,
+          ...(liveOdds !== undefined ? { odds: liveOdds } : {}),
+          grade: "pending",
+        };
+      }),
+    };
+    setTrackedSlips((prev) => [nextSlip, ...prev]);
+    void upsertTrackedSlip(nextSlip);
+  }
+
+  function handleDeleteTrackedSlip(id: string) {
+    setTrackedSlips((prev) => prev.filter((s) => s.id !== id));
+    void deleteTrackedSlip(id);
+  }
+
   return (
     <div className="min-h-dvh bg-bg text-text">
       {/* Header */}
@@ -482,11 +606,15 @@ export function NbaPage() {
       >
         {/* View mode + direction tabs */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
+          <div className="grid grid-cols-3 border border-border bg-surface sm:inline-grid">
             {(
               [
                 { id: "hot", label: "Hottest Today" },
                 { id: "games", label: "By Game" },
+                {
+                  id: "tracked",
+                  label: `Tracked (${trackedSlips.length})`,
+                },
               ] as const
             ).map((tab) => {
               const active = view === tab.id;
@@ -592,6 +720,13 @@ export function NbaPage() {
                   </div>
                   <p className="mt-1 font-mono text-[10px] text-muted">
                     {g.statusDetail}
+                    {g.overUnder !== undefined ? ` · O/U ${g.overUnder}` : ""}
+                    {g.spreadDetails ? ` · ${g.spreadDetails}` : ""}
+                    {g.homeB2B || g.awayB2B ? (
+                      <span className="ml-1 font-semibold text-[#eab308]">
+                        · B2B
+                      </span>
+                    ) : null}
                   </p>
                 </button>
               );
@@ -812,8 +947,238 @@ export function NbaPage() {
           </div>
         ) : null}
 
-        {/* Results */}
-        {isLoading ? (
+        {/* By Game Injury Report */}
+        {view === "games" && !selectedPlayer ? (() => {
+          const activeGame = games.find((g) => g.id === activeGameIdForTab);
+          if (!activeGame) return null;
+          const hasAny =
+            (activeGame.awayOut?.length ?? 0) > 0 ||
+            (activeGame.homeOut?.length ?? 0) > 0 ||
+            (activeGame.awayQuestionable?.length ?? 0) > 0 ||
+            (activeGame.homeQuestionable?.length ?? 0) > 0;
+          if (!hasAny) return null;
+
+          return (
+            <div className="grid gap-3 border border-border bg-surface p-3.5 text-xs sm:grid-cols-2">
+              {[
+                {
+                  team: activeGame.away,
+                  out: activeGame.awayOut ?? [],
+                  q: activeGame.awayQuestionable ?? [],
+                },
+                {
+                  team: activeGame.home,
+                  out: activeGame.homeOut ?? [],
+                  q: activeGame.homeQuestionable ?? [],
+                },
+              ].map((side) => (
+                <div key={side.team.id} className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
+                    <img
+                      src={side.team.logo}
+                      alt={side.team.abbr}
+                      className="h-4 w-4 object-contain"
+                    />
+                    <span>{side.team.abbr} Injury Report</span>
+                  </div>
+                  {side.out.length > 0 ? (
+                    <p className="font-mono text-[11px] text-[#ef4444]">
+                      OUT: {side.out.join(", ")}
+                    </p>
+                  ) : null}
+                  {side.q.length > 0 ? (
+                    <p className="font-mono text-[11px] text-[#eab308]">
+                      GTD/Q: {side.q.join(", ")}
+                    </p>
+                  ) : null}
+                  {side.out.length === 0 && side.q.length === 0 ? (
+                    <p className="font-mono text-[11px] text-muted">
+                      No reported injuries
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          );
+        })() : null}
+
+        {/* Results / Tracked Slips View */}
+        {view === "tracked" ? (() => {
+          const allLegs = trackedSlips.flatMap((s) => s.legs);
+          const legHits = allLegs.filter((l) => l.grade === "hit").length;
+          const legMisses = allLegs.filter((l) => l.grade === "miss").length;
+          const legTotal = legHits + legMisses;
+          const legPct =
+            legTotal > 0 ? Math.round((legHits / legTotal) * 100) : null;
+
+          let slipWins = 0;
+          let slipLosses = 0;
+          for (const s of trackedSlips) {
+            const active = s.legs.filter((l) => l.grade !== "dnp");
+            if (active.length === 0) continue;
+            if (active.some((l) => l.grade === "miss")) slipLosses += 1;
+            else if (active.every((l) => l.grade === "hit")) slipWins += 1;
+          }
+
+          return (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="border border-border bg-surface p-4 font-mono">
+                  <span className="block text-[11px] text-muted">
+                    Tracked Slips
+                  </span>
+                  <span className="text-xl font-semibold tabular-nums text-text">
+                    {trackedSlips.length}
+                  </span>
+                </div>
+                <div className="border border-border bg-surface p-4 font-mono">
+                  <span className="block text-[11px] text-muted">
+                    Leg Record (Graded)
+                  </span>
+                  <span className="text-xl font-semibold tabular-nums text-text">
+                    {legHits}-{legMisses}
+                    {legPct !== null ? (
+                      <span
+                        className={`ml-2 text-sm ${
+                          legPct >= 55 ? "text-[#22c55e]" : "text-muted"
+                        }`}
+                      >
+                        ({legPct}%)
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="border border-border bg-surface p-4 font-mono">
+                  <span className="block text-[11px] text-muted">
+                    Slip Record (Graded)
+                  </span>
+                  <span className="text-xl font-semibold tabular-nums text-text">
+                    {slipWins}-{slipLosses}
+                  </span>
+                </div>
+              </div>
+
+              {trackedSlips.length === 0 ? (
+                <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
+                  No tracked slips yet. Add legs to your bottom slip bar and tap{" "}
+                  <strong className="text-text">Track</strong> to save and
+                  auto-grade them.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {trackedSlips.map((ts) => {
+                    const active = ts.legs.filter((l) => l.grade !== "dnp");
+                    const slipStatus =
+                      active.some((l) => l.grade === "miss")
+                        ? "miss"
+                        : active.length > 0 &&
+                            active.every((l) => l.grade === "hit")
+                          ? "hit"
+                          : "pending";
+
+                    return (
+                      <div
+                        key={ts.id}
+                        className="space-y-3 border border-border bg-surface p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                            <span className="text-text font-semibold">
+                              {ts.slateDate}
+                            </span>
+                            <span className="text-muted">
+                              · {ts.legs.length}{" "}
+                              {ts.legs.length === 1 ? "Leg" : "Legs"}
+                            </span>
+                            {ts.projectedOdds !== null ? (
+                              <span className="text-accent">
+                                · {formatAmericanOdds(ts.projectedOdds)}
+                              </span>
+                            ) : null}
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-semibold ${
+                                slipStatus === "hit"
+                                  ? "bg-[#22c55e] text-bg"
+                                  : slipStatus === "miss"
+                                    ? "bg-[#ef4444] text-white"
+                                    : "border border-border bg-bg text-muted"
+                              }`}
+                            >
+                              {slipStatus === "hit"
+                                ? "WON"
+                                : slipStatus === "miss"
+                                  ? "LOST"
+                                  : "PENDING"}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            aria-label="Delete tracked slip"
+                            onClick={() => handleDeleteTrackedSlip(ts.id)}
+                            className="inline-flex cursor-pointer items-center gap-1 font-mono text-xs text-muted hover:text-danger"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Delete
+                          </button>
+                        </div>
+
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {ts.legs.map((leg) => (
+                            <div
+                              key={`${ts.id}-${leg.id}`}
+                              className="flex items-center justify-between gap-2 border border-border bg-bg px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold text-text">
+                                  {leg.playerName}
+                                </p>
+                                <p className="font-mono text-xs text-accent">
+                                  {leg.direction === "over" ? "O" : "U"}
+                                  {leg.line.toFixed(1)} {leg.stat}
+                                  {leg.odds !== undefined
+                                    ? ` (${formatAmericanOdds(leg.odds)})`
+                                    : ""}
+                                </p>
+                                <p className="font-mono text-[10px] text-muted">
+                                  {leg.teamAbbr} {leg.isHome ? "vs" : "@"}{" "}
+                                  {leg.opponentAbbr}
+                                  {leg.actualValue !== undefined &&
+                                  leg.grade !== "dnp"
+                                    ? ` · Final: ${leg.actualValue}`
+                                    : ""}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                  leg.grade === "hit"
+                                    ? "bg-[#22c55e] text-bg"
+                                    : leg.grade === "miss"
+                                      ? "bg-[#ef4444] text-white"
+                                      : leg.grade === "dnp"
+                                        ? "bg-surface text-muted"
+                                        : "border border-border bg-surface text-muted"
+                                }`}
+                              >
+                                {leg.grade === "hit"
+                                  ? "HIT"
+                                  : leg.grade === "miss"
+                                    ? "MISS"
+                                    : leg.grade === "dnp"
+                                      ? "DNP"
+                                      : "PENDING"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })() : isLoading ? (
           <div className="border border-border bg-surface p-8 text-center text-sm text-muted">
             Loading today&apos;s NBA slate and last-10 game logs...
           </div>
@@ -913,6 +1278,7 @@ export function NbaPage() {
         legs={enrichedSlip}
         onRemoveLeg={handleRemoveSlipLeg}
         onClearSlip={handleClearSlip}
+        onTrackSlip={handleTrackSlip}
       />
 
       <AnimatePresence>

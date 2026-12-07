@@ -115,6 +115,55 @@ export function computeProjectedFairOdds(
   return Math.round(((1 - clamped) / clamped) * 100);
 }
 
+export function americanToImpliedProb(odds: number): number {
+  if (odds < 0) {
+    const a = Math.abs(odds);
+    return a / (a + 100);
+  }
+  return 100 / (odds + 100);
+}
+
+/**
+ * Compares our L10 + distribution + matchup probability against the live
+ * sportsbook's implied probability from American odds.
+ * Returns percentage-point edge (e.g. +8 means +8% edge over the book price).
+ */
+export function computeValueEdge(input: {
+  hits: number;
+  total: number;
+  values: number[];
+  line: number;
+  direction: PropDirection;
+  bookOdds: number;
+  matchupGrade?: "smash" | "good" | "neutral" | "tough";
+}): { edgePct: number; modelProb: number; impliedProb: number } | null {
+  const { hits, total, values, line, direction, bookOdds, matchupGrade } = input;
+  if (total <= 0) return null;
+
+  const pEmp = (hits + 3) / (total + 6);
+  let modelProb = pEmp;
+
+  if (values.length >= 3) {
+    const mean = values.reduce((s, v) => s + v, 0) / values.length;
+    const variance =
+      values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length;
+    const std = Math.max(Math.sqrt(variance), Math.sqrt(Math.max(mean, 0.5)), 1.2);
+    const z = direction === "over" ? (mean - line) / std : (line - mean) / std;
+    modelProb = 0.5 * pEmp + 0.5 * normalCdf(z);
+  }
+
+  // Small directional matchup nudge
+  if (matchupGrade === "smash") modelProb += 0.04;
+  else if (matchupGrade === "good") modelProb += 0.02;
+  else if (matchupGrade === "tough") modelProb -= 0.04;
+
+  modelProb = Math.max(0.15, Math.min(0.85, modelProb));
+  const impliedProb = americanToImpliedProb(bookOdds);
+  const edgePct = Math.round((modelProb - impliedProb) * 100);
+
+  return { edgePct, modelProb, impliedProb };
+}
+
 export interface BookLegMatches {
   fanduel?: FanDuelLegMatch;
   draftkings?: DraftKingsLegMatch;

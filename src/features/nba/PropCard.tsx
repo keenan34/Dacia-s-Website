@@ -4,6 +4,7 @@ import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
   computeProjectedFairOdds,
+  computeValueEdge,
   formatAmericanOdds,
 } from "./sportsbookLinks";
 import type { EvaluatedProp } from "./types";
@@ -67,11 +68,24 @@ export function PropCard({
       ? bookMatch.draftkings.odds
       : undefined;
   const liveBookOdds = dkOdds ?? fdOdds;
+  const recentNumericValues = recentValues.map((g) => g.value);
   const projectedOdds = computeProjectedFairOdds(prop.l10Hits, prop.l10Total, {
-    values: recentValues.map((g) => g.value),
+    values: recentNumericValues,
     line,
     direction,
   });
+  const valueEdge =
+    liveBookOdds !== undefined
+      ? computeValueEdge({
+          hits: prop.l10Hits,
+          total: prop.l10Total,
+          values: recentNumericValues,
+          line,
+          direction,
+          bookOdds: liveBookOdds,
+          matchupGrade: prop.matchup?.grade,
+        })
+      : null;
 
   return (
     <article className="flex flex-col justify-between gap-4 border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong">
@@ -163,7 +177,58 @@ export function PropCard({
                     · #{prop.matchup.overallRank} Tm
                   </span>
                 ) : null}
+                {player.isB2B ? (
+                  <span
+                    title="2nd night of a back-to-back (0 days rest)"
+                    className="inline-flex items-center border border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]"
+                  >
+                    B2B
+                  </span>
+                ) : null}
+                {typeof player.spreadAbs === "number" &&
+                player.spreadAbs >= 11 ? (
+                  <span
+                    title={`Large spread (${player.spreadAbs} pts) — 4th quarter blowout risk`}
+                    className="inline-flex items-center border border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
+                  >
+                    Blowout
+                  </span>
+                ) : null}
               </div>
+            ) : player.isB2B ||
+              (typeof player.spreadAbs === "number" &&
+                player.spreadAbs >= 11) ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {player.isB2B ? (
+                  <span
+                    title="2nd night of a back-to-back (0 days rest)"
+                    className="inline-flex items-center border border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]"
+                  >
+                    B2B
+                  </span>
+                ) : null}
+                {typeof player.spreadAbs === "number" &&
+                player.spreadAbs >= 11 ? (
+                  <span
+                    title={`Large spread (${player.spreadAbs} pts) — 4th quarter blowout risk`}
+                    className="inline-flex items-center border border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
+                  >
+                    Blowout
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            {player.teammatesOut && player.teammatesOut.length > 0 ? (
+              <p
+                title={`Teammates OUT: ${player.teammatesOut.join(", ")}`}
+                className="truncate font-mono text-[10px] text-muted"
+              >
+                OUT: {player.teammatesOut.slice(0, 2).join(", ")}
+                {player.teammatesOut.length > 2
+                  ? ` +${player.teammatesOut.length - 2}`
+                  : ""}
+              </p>
             ) : null}
 
             {player.injuryStatus ? (
@@ -202,12 +267,22 @@ export function PropCard({
             {stat}
           </span>
           {liveBookOdds !== undefined ? (
-            <span
-              className="font-mono text-xs font-semibold tabular-nums text-text"
-              title="Live sportsbook American odds"
-            >
-              {formatAmericanOdds(liveBookOdds)}
-            </span>
+            <>
+              <span
+                className="font-mono text-xs font-semibold tabular-nums text-text"
+                title="Live sportsbook American odds"
+              >
+                {formatAmericanOdds(liveBookOdds)}
+              </span>
+              {valueEdge && valueEdge.edgePct >= 5 ? (
+                <span
+                  title={`Model: ${Math.round(valueEdge.modelProb * 100)}% vs Book implied: ${Math.round(valueEdge.impliedProb * 100)}%`}
+                  className="border border-[#22c55e] bg-bg px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#22c55e]"
+                >
+                  +{valueEdge.edgePct}% Edge
+                </span>
+              ) : null}
+            </>
           ) : projectedOdds !== null ? (
             <span
               className="font-mono text-[11px] tabular-nums text-muted"
