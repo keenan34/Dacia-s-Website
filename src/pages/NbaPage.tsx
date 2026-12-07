@@ -129,6 +129,8 @@ export function NbaPage() {
   const players = useMemo(() => {
     if (!dkBrowserMatches || dkBrowserMatches.size === 0) return rawPlayers;
     return rawPlayers.map((p) => {
+      // Never attach live in-game DraftKings lines once a game has started
+      if (p.gameState !== "pre") return p;
       const dkStats = dkBrowserMatches.get(normalizePlayerName(p.name));
       if (!dkStats) return p;
 
@@ -203,8 +205,17 @@ export function NbaPage() {
     }
 
     const isSearching = search.trim().length > 0;
+    const hasUpcomingGames = games.some((g) => g.state === "pre");
+    const playersForRanking =
+      view === "hot" &&
+      !isSearching &&
+      activeGameIdForTab === "ALL" &&
+      hasUpcomingGames
+        ? players.filter((p) => p.gameState === "pre")
+        : players;
+
     return rankHottestProps({
-      players,
+      players: playersForRanking,
       direction,
       statFilter,
       gameFilter: isSearching ? "ALL" : activeGameIdForTab,
@@ -216,6 +227,7 @@ export function NbaPage() {
     activeGameIdForTab,
     customLines,
     direction,
+    games,
     minL5Hits,
     players,
     search,

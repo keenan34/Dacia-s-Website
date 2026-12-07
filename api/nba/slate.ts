@@ -954,11 +954,16 @@ export async function buildNbaSlatePayload(
     fetchFanDuelBookMatches(fdSeedEventIds),
   ]);
 
-  // Attach live bookLines + FanDuel/DraftKings deep-link matches to each player
-  let anyLiveBookLines = liveOddsMap.size > 0;
+  // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches to each player.
+  // Never attach live/in-game lines once a game has started (moving live lines distort L10 hit rates).
+  let anyLiveBookLines = false;
   const players = rawPlayers
     .filter((p): p is NonNullable<typeof p> => p !== null)
     .map((p) => {
+      if (p.gameState !== "pre") {
+        return p;
+      }
+
       const norm = normalizeName(p.name);
       const oddsEntry = liveOddsMap.get(norm);
       const fdStats = fdMatchesMap.get(norm);
@@ -967,6 +972,9 @@ export async function buildNbaSlatePayload(
       const bookLines: Partial<Record<BookStatKey, number>> = {
         ...(oddsEntry?.lines ?? {}),
       };
+      if (Object.keys(bookLines).length > 0) {
+        anyLiveBookLines = true;
+      }
       const bookMatches: Partial<Record<BookStatKey, StatBookMatches>> = {};
 
       const allStats = new Set<BookStatKey>([
