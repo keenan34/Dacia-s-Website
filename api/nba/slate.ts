@@ -1212,7 +1212,12 @@ export async function buildNbaSlatePayload(
     }
   }
 
-  // Include all active (non-Out) roster players AND collect per-team injury lists
+  // Collect names that sportsbooks already have active pre-game lines for (overrides stale ESPN "Out" tags, e.g. Steph Curry returning!)
+  const activeBookNames = new Set<string>();
+  for (const name of liveOddsMap.keys()) activeBookNames.add(name);
+  for (const name of dkMatchesMap.keys()) activeBookNames.add(name);
+
+  // Include all active roster players (plus any ESPN-"Out" player who has live sportsbook lines today)
   const teamOutMap = new Map<string, string[]>();
   const teamQuestionableMap = new Map<string, string[]>();
   const candidates: Array<{
@@ -1232,20 +1237,34 @@ export async function buildNbaSlatePayload(
     for (const a of r.athletes) {
       const injRaw = a.injuries?.[0]?.status ?? "";
       const inj = injRaw.toLowerCase();
-      if (inj === "out") {
+      const hasLiveBookLine = activeBookNames.has(normalizeName(a.displayName));
+
+      if (inj === "out" && !hasLiveBookLine) {
         outNames.push(a.displayName);
         continue;
       }
-      if (inj.includes("question") || inj.includes("day-to-day") || inj.includes("doubt")) {
+
+      const effectiveInjury =
+        inj === "out" && hasLiveBookLine
+          ? "Questionable (Active on Books)"
+          : injRaw || null;
+
+      if (
+        (inj === "out" && hasLiveBookLine) ||
+        inj.includes("question") ||
+        inj.includes("day-to-day") ||
+        inj.includes("doubt")
+      ) {
         qNames.push(a.displayName);
       }
+
       candidates.push({
         id: a.id,
         name: a.displayName,
         position: a.position?.abbreviation ?? "",
         jersey: a.jersey ?? "",
         headshot: a.headshot?.href || playerHeadshotUrl(a.id),
-        injuryStatus: injRaw || null,
+        injuryStatus: effectiveInjury,
         teamId: r.teamId,
       });
     }
