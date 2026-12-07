@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  HelpCircle,
   RefreshCw,
   Search,
   Trash2,
@@ -94,6 +95,7 @@ export function NbaPage() {
   const [matchupFilter, setMatchupFilter] = useState<MatchupFilter>("ALL");
   const [sortBy, setSortBy] = useState<PropSortMode>("hot");
   const [hideRedFlags, setHideRedFlags] = useState<boolean>(false);
+  const [filterGuideOpen, setFilterGuideOpen] = useState<boolean>(false);
   const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -743,8 +745,9 @@ export function NbaPage() {
           </div>
         ) : null}
 
-        {/* Filter bar: Stat pills + Min L5 + Search */}
-        <div className="flex flex-col gap-3 border border-border bg-surface p-3.5 lg:flex-row lg:items-center lg:justify-between">
+        {/* Filter bar: Stat pills + Min L5 + Matchup + Sort + Search */}
+        <div className="space-y-3 border border-border bg-surface p-3.5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
             {(["ALL", ...NBA_STATS] as const).map((st) => (
               <button
@@ -788,14 +791,33 @@ export function NbaPage() {
               <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
                 {(
                   [
-                    { id: "ALL", label: "Any Matchup" },
-                    { id: "FAVORABLE", label: "Good+" },
-                    { id: "SMASH", label: "Smash" },
+                    {
+                      id: "ALL",
+                      label: "Any Matchup",
+                      tip: "Show all matchups regardless of opponent defense rank",
+                    },
+                    {
+                      id: "FAVORABLE",
+                      label: "Good+",
+                      tip:
+                        direction === "over"
+                          ? "Favorable defenses (#20–#30 softest vs position & team)"
+                          : "Tough defenses (#1–#11 stingiest vs position & team)",
+                    },
+                    {
+                      id: "SMASH",
+                      label: "Smash",
+                      tip:
+                        direction === "over"
+                          ? "Top smash spots (#25–#30 softest defenses)"
+                          : "Top Under smash spots (#1–#6 toughest defenses)",
+                    },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
+                    title={opt.tip}
                     onClick={() => setMatchupFilter(opt.id)}
                     className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
                       matchupFilter === opt.id
@@ -814,13 +836,22 @@ export function NbaPage() {
             <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
               {(
                 [
-                  { id: "hot", label: "Hottest" },
-                  { id: "edge", label: "Best Edge" },
+                  {
+                    id: "hot",
+                    label: "Hottest",
+                    tip: "Sort by Hot Score (L5/L10 hit rate + streak + matchup + nudges)",
+                  },
+                  {
+                    id: "edge",
+                    label: "Best Edge",
+                    tip: "Sort by highest +X% Edge over live sportsbook odds",
+                  },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
+                  title={opt.tip}
                   onClick={() => setSortBy(opt.id)}
                   className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
                     sortBy === opt.id
@@ -843,6 +874,21 @@ export function NbaPage() {
                 }`}
               >
                 No Red Flags
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterGuideOpen((prev) => !prev)}
+                aria-expanded={filterGuideOpen}
+                aria-label="Explain matchup and sort filters"
+                title="What do these filters mean?"
+                className={`flex h-8 w-8 cursor-pointer items-center justify-center border transition-colors ${
+                  filterGuideOpen
+                    ? "border-text bg-text text-bg"
+                    : "border-border bg-bg text-muted hover:text-text"
+                }`}
+              >
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -921,6 +967,33 @@ export function NbaPage() {
               </div>
             ) : null}
           </div>
+        </div>
+
+        {filterGuideOpen ? (
+          <div className="grid gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <strong className="text-[#22c55e]">Good+</strong>{" "}
+              {direction === "over"
+                ? "Favorable defenses (#20–#30 softest vs position & team)."
+                : "Stingy defenses (#1–#11 toughest vs position & team)."}
+            </div>
+            <div>
+              <strong className="text-[#22c55e]">Smash</strong>{" "}
+              {direction === "over"
+                ? "Elite Over spots (#25–#30 softest defenses)."
+                : "Elite Under spots (#1–#6 toughest defenses)."}
+            </div>
+            <div>
+              <strong className="text-text">Hottest / Best Edge</strong>{" "}
+              Hottest ranks by L5/L10 hits + streak + matchup; Best Edge ranks
+              by highest +X% Edge vs live book odds.
+            </div>
+            <div>
+              <strong className="text-text">No Red Flags</strong> Hides Blowout
+              (11+ spread), B2B (0 days rest), and Minutes Restriction plays.
+            </div>
+          </div>
+        ) : null}
         </div>
 
         {/* Individual Player Spotlight Banner */}
