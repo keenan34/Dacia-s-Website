@@ -1,4 +1,13 @@
-import { Check, ExternalLink, Flame, Minus, Plus, RotateCcw } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Flame,
+  Minus,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
 import { useState } from "react";
 import {
   buildDraftKingsSlipUrl,
@@ -27,6 +36,7 @@ export function PropCard({
   onInspect,
 }: PropCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [nudgesOpen, setNudgesOpen] = useState(false);
   const { player, stat, line, direction, recentValues } = prop;
 
   // Display chronologically left -> right (oldest -> newest)
@@ -150,144 +160,6 @@ export function PropCard({
                 · {player.avgMin}m L5
               </span>
             </div>
-
-            {prop.matchup ? (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span
-                  title={
-                    prop.matchup.dvpRank && prop.matchup.position
-                      ? `${prop.matchup.opponentAbbr} allows ${prop.matchup.dvpAllowedPer36} ${stat}/36m to ${prop.matchup.position}s (#${prop.matchup.dvpRank}) · ${prop.matchup.overallAllowed} ${stat}/G overall (#${prop.matchup.overallRank})`
-                      : `${prop.matchup.opponentAbbr} allows ${prop.matchup.overallAllowed} ${stat}/G overall (#${prop.matchup.overallRank})`
-                  }
-                  className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                    prop.matchup.grade === "smash"
-                      ? "border-[#22c55e] bg-bg text-[#22c55e]"
-                      : prop.matchup.grade === "good"
-                        ? "border-border bg-bg text-[#22c55e]"
-                        : prop.matchup.grade === "tough"
-                          ? "border-[#ef4444] bg-bg text-[#ef4444]"
-                          : "border-border bg-bg text-muted"
-                  }`}
-                >
-                  {prop.matchup.headline}
-                </span>
-                {prop.matchup.dvpRank &&
-                prop.matchup.headline.startsWith("vs #") ? (
-                  <span className="font-mono text-[10px] text-muted">
-                    · #{prop.matchup.overallRank} Tm
-                  </span>
-                ) : null}
-                {player.isB2B ? (
-                  <span
-                    title="2nd night of a back-to-back (0 days rest)"
-                    className="inline-flex items-center border border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]"
-                  >
-                    B2B
-                  </span>
-                ) : null}
-                {typeof player.spreadAbs === "number" &&
-                player.spreadAbs >= 11 ? (
-                  <span
-                    title={`Large spread (${player.spreadAbs} pts) — 4th quarter blowout risk`}
-                    className="inline-flex items-center border border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
-                  >
-                    Blowout
-                  </span>
-                ) : null}
-              </div>
-            ) : player.isB2B ||
-              (typeof player.spreadAbs === "number" &&
-                player.spreadAbs >= 11) ? (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                {player.isB2B ? (
-                  <span
-                    title="2nd night of a back-to-back (0 days rest)"
-                    className="inline-flex items-center border border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]"
-                  >
-                    B2B
-                  </span>
-                ) : null}
-                {typeof player.spreadAbs === "number" &&
-                player.spreadAbs >= 11 ? (
-                  <span
-                    title={`Large spread (${player.spreadAbs} pts) — 4th quarter blowout risk`}
-                    className="inline-flex items-center border border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
-                  >
-                    Blowout
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {player.returningDaysOff !== undefined ||
-            player.minutesRestriction ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {player.returningDaysOff !== undefined ? (
-                  <span
-                    title={`Returning to the lineup after ${player.returningDaysOff} days off`}
-                    className="font-mono text-[10px] font-semibold text-[#06b6d4]"
-                  >
-                    RETURNING ({player.returningDaysOff}d off)
-                  </span>
-                ) : null}
-                {player.minutesRestriction ? (
-                  <span
-                    title={player.injuryNote || player.minutesRestriction}
-                    className="border border-[#f97316] bg-bg px-1 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
-                  >
-                    {player.minutesRestriction}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {player.teammatesReturning &&
-            player.teammatesReturning.length > 0 ? (
-              <p
-                title={`Teammates returning: ${player.teammatesReturning.map((r) => `${r.name} (${r.daysOff}d)`).join(", ")}`}
-                className="truncate font-mono text-[10px] text-[#06b6d4]"
-              >
-                TEAM RET:{" "}
-                {player.teammatesReturning
-                  .slice(0, 2)
-                  .map((r) => `${r.name} (${r.daysOff}d)`)
-                  .join(", ")}
-              </p>
-            ) : null}
-
-            {player.opponentReturning && player.opponentReturning.length > 0 ? (
-              <p
-                title={`Opposing players returning: ${player.opponentReturning.map((r) => `${r.name} (${r.daysOff}d)`).join(", ")}`}
-                className="truncate font-mono text-[10px] text-[#eab308]"
-              >
-                OPP RET:{" "}
-                {player.opponentReturning
-                  .slice(0, 2)
-                  .map((r) => `${r.name} (${r.daysOff}d)`)
-                  .join(", ")}
-              </p>
-            ) : null}
-
-            {player.teammatesOut && player.teammatesOut.length > 0 ? (
-              <p
-                title={`Teammates OUT: ${player.teammatesOut.join(", ")}`}
-                className="truncate font-mono text-[10px] text-muted"
-              >
-                OUT: {player.teammatesOut.slice(0, 2).join(", ")}
-                {player.teammatesOut.length > 2
-                  ? ` +${player.teammatesOut.length - 2}`
-                  : ""}
-              </p>
-            ) : null}
-
-            {player.injuryStatus ? (
-              <p
-                title={player.injuryNote || player.injuryStatus}
-                className="font-mono text-[11px] text-[#eab308]"
-              >
-                {player.injuryStatus}
-              </p>
-            ) : null}
           </div>
         </button>
 
@@ -305,6 +177,225 @@ export function PropCard({
           )}
         </div>
       </div>
+
+      {/* Expandable Matchup, Risk & Lineup Nudge Badges */}
+      {(() => {
+        const isBlowout =
+          typeof player.spreadAbs === "number" && player.spreadAbs >= 11;
+        const hasTeamRet = (player.teammatesReturning?.length ?? 0) > 0;
+        const hasOppRet = (player.opponentReturning?.length ?? 0) > 0;
+        const hasOut = (player.teammatesOut?.length ?? 0) > 0;
+        const hasAnyBadge =
+          Boolean(prop.matchup) ||
+          Boolean(player.isB2B) ||
+          isBlowout ||
+          player.returningDaysOff !== undefined ||
+          Boolean(player.minutesRestriction) ||
+          hasTeamRet ||
+          hasOppRet ||
+          hasOut ||
+          Boolean(player.injuryStatus);
+
+        if (!hasAnyBadge) return null;
+
+        const fmtDelta = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+        return (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setNudgesOpen((prev) => !prev)}
+              aria-expanded={nudgesOpen}
+              className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-1.5 border border-border bg-bg px-2.5 py-1.5 text-left transition-colors hover:border-border-strong"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {prop.matchup ? (
+                  <span
+                    className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                      prop.matchup.grade === "smash"
+                        ? "border-[#22c55e] bg-surface text-[#22c55e]"
+                        : prop.matchup.grade === "good"
+                          ? "border-border bg-surface text-[#22c55e]"
+                          : prop.matchup.grade === "tough"
+                            ? "border-[#ef4444] bg-surface text-[#ef4444]"
+                            : "border-border bg-surface text-muted"
+                    }`}
+                  >
+                    {prop.matchup.headline}
+                  </span>
+                ) : null}
+
+                {player.isB2B ? (
+                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
+                    B2B
+                  </span>
+                ) : null}
+
+                {isBlowout ? (
+                  <span className="inline-flex items-center border border-[#f97316] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
+                    Blowout
+                  </span>
+                ) : null}
+
+                {player.returningDaysOff !== undefined ? (
+                  <span className="inline-flex items-center border border-[#06b6d4] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#06b6d4]">
+                    RET {player.returningDaysOff}d
+                  </span>
+                ) : null}
+
+                {player.minutesRestriction ? (
+                  <span className="inline-flex items-center border border-[#f97316] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
+                    {player.minutesRestriction}
+                  </span>
+                ) : null}
+
+                {hasTeamRet ? (
+                  <span className="inline-flex items-center border border-[#06b6d4] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#06b6d4]">
+                    TEAM RET
+                  </span>
+                ) : null}
+
+                {hasOppRet ? (
+                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
+                    OPP RET
+                  </span>
+                ) : null}
+
+                {hasOut ? (
+                  <span className="inline-flex items-center border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                    {player.teammatesOut!.length} OUT
+                  </span>
+                ) : null}
+
+                {player.injuryStatus ? (
+                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
+                    {player.injuryStatus}
+                  </span>
+                ) : null}
+              </div>
+
+              {nudgesOpen ? (
+                <ChevronUp
+                  className="h-3.5 w-3.5 shrink-0 text-muted"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronDown
+                  className="h-3.5 w-3.5 shrink-0 text-muted"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            {nudgesOpen ? (
+              <div className="space-y-1.5 border border-border-strong bg-bg p-2.5 font-mono text-[11px]">
+                {prop.matchup ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-muted">
+                      <strong className="text-text">Matchup:</strong>{" "}
+                      {prop.matchup.dvpRank && prop.matchup.position
+                        ? `${prop.matchup.opponentAbbr} #${prop.matchup.dvpRank} vs ${prop.matchup.position} (${prop.matchup.dvpAllowedPer36}/36m) · #${prop.matchup.overallRank} Tm (${prop.matchup.overallAllowed}/G)`
+                        : `${prop.matchup.opponentAbbr} #${prop.matchup.overallRank} overall (${prop.matchup.overallAllowed}/G allowed)`}
+                    </span>
+                    <span
+                      className={`shrink-0 font-semibold ${
+                        prop.matchup.scoreDelta > 0
+                          ? "text-[#22c55e]"
+                          : prop.matchup.scoreDelta < 0
+                            ? "text-[#ef4444]"
+                            : "text-muted"
+                      }`}
+                    >
+                      {prop.matchup.scoreDelta !== 0
+                        ? `${fmtDelta(prop.matchup.scoreDelta)} score`
+                        : "Neutral"}
+                    </span>
+                  </div>
+                ) : null}
+
+                {player.minutesRestriction ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#f97316]">
+                      <strong>Minutes:</strong> {player.minutesRestriction}
+                    </span>
+                    <span className="shrink-0 font-semibold text-muted">
+                      {direction === "over" ? "-5 score" : "+3 score"}
+                    </span>
+                  </div>
+                ) : null}
+
+                {isBlowout ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#f97316]">
+                      <strong>Blowout risk:</strong> {player.spreadAbs}-pt
+                      spread (4Q bench risk)
+                    </span>
+                    <span className="shrink-0 font-semibold text-muted">
+                      {direction === "over" ? "-4 score" : "+2.5 score"}
+                    </span>
+                  </div>
+                ) : null}
+
+                {player.isB2B ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#eab308]">
+                      <strong>Back-to-Back:</strong> 0 days rest (played
+                      yesterday)
+                    </span>
+                    <span className="shrink-0 font-semibold text-muted">
+                      {direction === "over" ? "-2.5 score" : "+1.5 score"}
+                    </span>
+                  </div>
+                ) : null}
+
+                {player.returningDaysOff !== undefined ? (
+                  <div className="text-[#06b6d4]">
+                    <strong>Returning:</strong> First game back after{" "}
+                    {player.returningDaysOff} days off
+                  </div>
+                ) : null}
+
+                {hasTeamRet ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#06b6d4]">
+                      <strong>Teammate returning:</strong>{" "}
+                      {player.teammatesReturning!
+                        .map((r) => `${r.name} (${r.daysOff}d)`)
+                        .join(", ")}
+                    </span>
+                    <span className="shrink-0 font-semibold text-muted">
+                      {direction === "over" ? "-3 score" : "+2 score"}
+                    </span>
+                  </div>
+                ) : null}
+
+                {hasOppRet ? (
+                  <div className="text-[#eab308]">
+                    <strong>Opponent returning:</strong>{" "}
+                    {player.opponentReturning!
+                      .map((r) => `${r.name} (${r.daysOff}d)`)
+                      .join(", ")}
+                  </div>
+                ) : null}
+
+                {hasOut ? (
+                  <div className="text-muted">
+                    <strong className="text-text">Teammates OUT:</strong>{" "}
+                    {player.teammatesOut!.join(", ")}
+                  </div>
+                ) : null}
+
+                {player.injuryNote ? (
+                  <div className="border-t border-border pt-1.5 font-sans text-[11px] leading-snug text-muted">
+                    <strong className="font-mono text-[#eab308]">Note:</strong>{" "}
+                    {player.injuryNote}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })()}
 
       {/* Prop line + inline adjuster */}
       <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-bg px-3 py-2">
