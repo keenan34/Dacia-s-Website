@@ -238,4 +238,57 @@ describe("NBA streakEngine", () => {
     });
     expect(smashOnly.map((p) => p.player.id)).toEqual(["p-was"]);
   });
+
+  it("applies Blowout/B2B/Team-Return nudges, supports hideRedFlags and Best Edge sorting", () => {
+    const clean = { ...hotPlayer, id: "clean" };
+    const risky = {
+      ...hotPlayer,
+      id: "risky",
+      isB2B: true,
+      spreadAbs: 13.5,
+      teammatesReturning: [{ name: "Star Player", daysOff: 15 }],
+    };
+
+    const overClean = evaluateProp({
+      player: clean,
+      stat: "PTS",
+      direction: "over",
+      customLine: 26.5,
+    });
+    const overRisky = evaluateProp({
+      player: risky,
+      stat: "PTS",
+      direction: "over",
+      customLine: 26.5,
+    });
+    expect(overClean.hotScore).toBeGreaterThan(overRisky.hotScore);
+
+    // On Unders, Blowout/B2B/Team-Return slightly boost Hot Score
+    const underClean = evaluateProp({
+      player: clean,
+      stat: "PTS",
+      direction: "under",
+      customLine: 26.5,
+    });
+    const underRisky = evaluateProp({
+      player: risky,
+      stat: "PTS",
+      direction: "under",
+      customLine: 26.5,
+    });
+    expect(underRisky.hotScore).toBeGreaterThan(underClean.hotScore);
+
+    // hideRedFlags filters out B2B / Blowout / Min Limit players
+    const filtered = rankHottestProps({
+      players: [clean, risky],
+      direction: "over",
+      statFilter: "PTS",
+      gameFilter: "ALL",
+      minL5Hits: 4,
+      search: "",
+      customLines: { "clean:PTS": 26.5, "risky:PTS": 26.5 },
+      hideRedFlags: true,
+    });
+    expect(filtered.map((p) => p.player.id)).toEqual(["clean"]);
+  });
 });

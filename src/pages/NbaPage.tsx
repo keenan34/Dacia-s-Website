@@ -46,6 +46,7 @@ import {
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
+  type PropSortMode,
   type SlipLeg,
   type TrackedSlip,
 } from "@/features/nba/types";
@@ -91,6 +92,8 @@ export function NbaPage() {
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
   const [matchupFilter, setMatchupFilter] = useState<MatchupFilter>("ALL");
+  const [sortBy, setSortBy] = useState<PropSortMode>("hot");
+  const [hideRedFlags, setHideRedFlags] = useState<boolean>(false);
   const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -150,6 +153,8 @@ export function NbaPage() {
     statFilter,
     minL5Hits,
     matchupFilter,
+    sortBy,
+    hideRedFlags,
     selectedGameId,
     selectedPlayerId,
     search,
@@ -326,6 +331,8 @@ export function NbaPage() {
       customLines,
       defenseByTeam,
       matchupFilter: isSearching ? "ALL" : matchupFilter,
+      sortBy,
+      hideRedFlags: isSearching ? false : hideRedFlags,
     });
   }, [
     activeGameIdForTab,
@@ -333,11 +340,13 @@ export function NbaPage() {
     defenseByTeam,
     direction,
     games,
+    hideRedFlags,
     matchupFilter,
     minL5Hits,
     players,
     search,
     selectedPlayer,
+    sortBy,
     statFilter,
     view,
   ]);
@@ -801,6 +810,41 @@ export function NbaPage() {
                 ))}
               </div>
             ) : null}
+
+            <div className="ml-1 flex items-center gap-1 border-l border-border pl-2">
+              {(
+                [
+                  { id: "hot", label: "Hottest" },
+                  { id: "edge", label: "Best Edge" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSortBy(opt.id)}
+                  className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                    sortBy === opt.id
+                      ? "border-text bg-text text-bg font-semibold"
+                      : "border-border bg-bg text-muted hover:text-text"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => setHideRedFlags((prev) => !prev)}
+                title="Hide Blowout (11+ spread), B2B, and Minutes Restriction spots"
+                className={`cursor-pointer border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                  hideRedFlags
+                    ? "border-[#22c55e] bg-[#22c55e] text-bg font-semibold"
+                    : "border-border bg-bg text-muted hover:text-text"
+                }`}
+              >
+                No Red Flags
+              </button>
+            </div>
           </div>
 
           <div className="relative w-full lg:max-w-xs">

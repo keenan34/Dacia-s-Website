@@ -1,3 +1,4 @@
+import { computeValueEdge } from "./sportsbookLinks";
 import {
   NBA_STATS,
   type EvaluatedProp,
@@ -8,6 +9,7 @@ import {
   type NbaStatKey,
   type PlayerGameLog,
   type PropDirection,
+  type PropSortMode,
   type TeamDefenseProfile,
 } from "./types";
 
@@ -225,14 +227,31 @@ export function evaluateProp(input: {
     defenseByTeam,
   });
 
-  // Small caution on Overs (nudge on Unders) when a player is on a minutes restriction
+  // Directional context nudges for signals that genuinely skew L10 averages:
+  // - Minutes restriction: -5 Over / +3 Under
+  // - Blowout (11+ spread): -4 Over / +2.5 Under
+  // - Back-to-back (0 days rest): -2.5 Over / +1.5 Under
+  // - Core teammate returning tonight: -3 Over / +2 Under
   const minCapDelta = player.minutesRestriction
     ? direction === "over"
       ? -5
       : 3
     : 0;
+  const blowoutDelta =
+    typeof player.spreadAbs === "number" && player.spreadAbs >= 11
+      ? direction === "over"
+        ? -4
+        : 2.5
+      : 0;
+  const b2bDelta = player.isB2B ? (direction === "over" ? -2.5 : 1.5) : 0;
+  const teamRetDelta =
+    player.teammatesReturning && player.teammatesReturning.length > 0
+      ? direction === "over"
+        ? -3
+        : 2
+      : 0;
 
-  // Composite Hot Score (0..100+): prioritizes consistent L5/L10 hit rate, active streak, margin, matchup, and minutes cap
+  // Composite Hot Score (0..100+): L5/L10 hit rate, active streak, margin, matchup, and context nudges
   const normalizedMargin = Math.max(-5, Math.min(8, avgMarginL5)) * 1.6;
   const hotScore = Number(
     (
@@ -242,9 +261,36 @@ export function evaluateProp(input: {
       normalizedMargin +
       (heatingUp ? 3 : 0) +
       (matchup?.scoreDelta ?? 0) +
-      minCapDelta
+      minCapDelta +
+      blowoutDelta +
+      b2bDelta +
+      teamRetDelta
     ).toFixed(1),
   );
+
+  // Compute +Edge vs live sportsbook implied probability when a matching book price exists
+  const bookMatch = player.bookMatches?.[stat]?.[direction];
+  const matchedBookOdds =
+    (bookMatch?.draftkings &&
+    Math.abs(bookMatch.draftkings.line - line) <= 0.001
+      ? bookMatch.draftkings.odds
+      : undefined) ??
+    (bookMatch?.fanduel && Math.abs(bookMatch.fanduel.line - line) <= 0.001
+      ? bookMatch.fanduel.odds
+      : undefined);
+
+  const edgePct =
+    matchedBookOdds !== undefined
+      ? computeValueEdge({
+          hits: l10Hits,
+          total: l10Total,
+          values: recentValues.map((g) => g.value),
+          line,
+          direction,
+          bookOdds: matchedBookOdds,
+          matchupGrade: matchup?.grade,
+        })?.edgePct
+      : undefined;
 
   // Grade against tonight's final box score if the game is finished
   let todayOutcome: EvaluatedProp["todayOutcome"];
@@ -283,6 +329,7 @@ export function evaluateProp(input: {
     avgMarginL5,
     heatingUp,
     hotScore,
+    ...(edgePct !== undefined ? { edgePct } : {}),
     ...(matchup ? { matchup } : {}),
     ...(todayOutcome ? { todayOutcome } : {}),
     recentValues,
@@ -299,6 +346,8 @@ export function rankHottestProps(input: {
   customLines: Record<string, number>;
   defenseByTeam?: Record<string, TeamDefenseProfile>;
   matchupFilter?: MatchupFilter;
+  sortBy?: PropSortMode;
+  hideRedFlags?: boolean;
 }): EvaluatedProp[] {
   const {
     players,
@@ -310,6 +359,8 @@ export function rankHottestProps(input: {
     customLines,
     defenseByTeam,
     matchupFilter = "ALL",
+    sortBy = "hot",
+    hideRedFlags = false,
   } = input;
 
   const q = search.trim().toLowerCase();
@@ -321,6 +372,14 @@ export function rankHottestProps(input: {
   for (const player of players) {
     if (player.logs.length < 3) continue;
     if (gameFilter !== "ALL" && player.gameId !== gameFilter) continue;
+    if (
+      hideRedFlags &&
+      (player.isB2B ||
+        Boolean(player.minutesRestriction) ||
+        (typeof player.spreadAbs === "number" && player.spreadAbs >= 11))
+    ) {
+      continue;
+    }
     if (
       q &&
       !player.name.toLowerCase().includes(q) &&
@@ -374,6 +433,11 @@ export function rankHottestProps(input: {
   }
 
   return results.sort((a, b) => {
+    if (sortBy === "edge") {
+      const ea = a.edgePct ?? -999;
+      const eb = b.edgePct ?? -999;
+      if (eb !== ea) return eb - ea;
+    }
     if (b.hotScore !== a.hotScore) return b.hotScore - a.hotScore;
     if (b.streak !== a.streak) return b.streak - a.streak;
     return b.l10Rate - a.l10Rate;

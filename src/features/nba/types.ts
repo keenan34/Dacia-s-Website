@@ -27,6 +27,8 @@ export type NbaPosition = "G" | "F" | "C";
 
 export type MatchupFilter = "ALL" | "FAVORABLE" | "SMASH";
 
+export type PropSortMode = "hot" | "edge";
+
 export interface MatchupStatRank {
   rank: number; // 1 (toughest / lowest allowed) .. 30 (softest / highest allowed)
   allowed: number;
@@ -239,6 +241,7 @@ export interface EvaluatedProp {
   avgMarginL5: number;
   heatingUp: boolean; // L5 avg > L10 avg (for over) or < (for under)
   hotScore: number;
+  edgePct?: number; // model prob minus book implied prob (percentage points)
   matchup?: MatchupInsight;
   todayOutcome?: {
     value: number;
