@@ -58,7 +58,11 @@ export function PropCard({
       ? bookMatch.draftkings.odds
       : undefined;
   const liveBookOdds = dkOdds ?? fdOdds;
-  const projectedOdds = computeProjectedFairOdds(prop.l10Hits, prop.l10Total);
+  const projectedOdds = computeProjectedFairOdds(prop.l10Hits, prop.l10Total, {
+    values: recentValues.map((g) => g.value),
+    line,
+    direction,
+  });
 
   return (
     <article className="flex flex-col justify-between gap-4 border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong">

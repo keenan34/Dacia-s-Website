@@ -178,7 +178,17 @@ describe("sportsbookLinks", () => {
     expect(computeParlayOdds([-115])).toBe(-115);
 
     // 8/10 hit rate projects negative (favorite) fair odds; 2/10 projects positive (underdog)
-    expect(computeProjectedFairOdds(8, 10)!).toBeLessThan(-200);
-    expect(computeProjectedFairOdds(2, 10)!).toBeGreaterThan(200);
+    expect(computeProjectedFairOdds(8, 10)!).toBeLessThan(-150);
+    expect(computeProjectedFairOdds(2, 10)!).toBeGreaterThan(150);
+    // 5/10 is even money (+100, never -100)
+    expect(computeProjectedFairOdds(5, 10)).toBe(100);
+    // Skewed Under (avg 1.6 vs line 1.5, 8/10 hits) stays realistic instead of blowing up to -340+
+    const skewedUnder = computeProjectedFairOdds(8, 10, {
+      values: [1, 1, 1, 1, 1, 1, 1, 1, 2, 6],
+      line: 1.5,
+      direction: "under",
+    })!;
+    expect(skewedUnder).toBeGreaterThan(-200);
+    expect(skewedUnder).toBeLessThan(-100);
   });
 });

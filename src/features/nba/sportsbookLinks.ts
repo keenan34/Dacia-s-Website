@@ -55,20 +55,64 @@ export function computeParlayOdds(americanOddsList: number[]): number | null {
   return decimalToAmerican(combinedDecimal);
 }
 
+// Fast Abramowitz & Stegun approximation for the standard normal CDF
+function normalCdf(z: number): number {
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf =
+    1 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) *
+      t +
+      0.254829592) *
+      t) *
+      Math.exp(-x * x);
+  return 0.5 * (1 + sign * erf);
+}
+
 /**
- * Laplace-smoothed fair American odds projected from a player's recent hit rate.
- * Uses (hits + 0.5) / (total + 1) so 10/10 or 0/10 stay bounded and sensible.
+ * Projects realistic fair American odds from a player's L10 game values and hit rate.
+ * Uses a Beta(3,3) Bayesian prior on the empirical hit rate blended 50/50 with a
+ * normal distribution model around the line so skewed Unders and small samples
+ * stay realistic (and 50/50 returns +100 instead of -100).
  */
 export function computeProjectedFairOdds(
   hits: number,
   total: number,
+  context?: {
+    values: number[];
+    line: number;
+    direction: PropDirection;
+  },
 ): number | null {
   if (total <= 0) return null;
-  const p = (hits + 0.5) / (total + 1);
-  if (p >= 0.5) {
-    return Math.round(-(p / (1 - p)) * 100);
+
+  // Beta(3, 3) shrinkage toward 50/50 prevents small-sample blowups (e.g. -2100 on 10/10)
+  const pEmp = (hits + 3) / (total + 6);
+  let p = pEmp;
+
+  if (context && context.values.length >= 3) {
+    const vals = context.values;
+    const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+    const variance =
+      vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length;
+    // Floor std dev at max(1.2, sqrt(mean)) so low-count stats (3PM/STL/BLK) don't overfit
+    const std = Math.max(Math.sqrt(variance), Math.sqrt(Math.max(mean, 0.5)), 1.2);
+    const z =
+      context.direction === "over"
+        ? (mean - context.line) / std
+        : (context.line - mean) / std;
+    const pDist = normalCdf(z);
+    p = 0.5 * pEmp + 0.5 * pDist;
   }
-  return Math.round(((1 - p) / p) * 100);
+
+  // Clamp to realistic sportsbook prop range (+455 to -455)
+  const clamped = Math.max(0.18, Math.min(0.82, p));
+  if (Math.abs(clamped - 0.5) < 0.005) return 100;
+  if (clamped > 0.5) {
+    return Math.round(-(clamped / (1 - clamped)) * 100);
+  }
+  return Math.round(((1 - clamped) / clamped) * 100);
 }
 
 export interface BookLegMatches {
