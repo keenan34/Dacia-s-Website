@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useState } from "react";
+import type { H2hLineupDiff } from "./h2hLineup";
 import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
@@ -16,11 +17,13 @@ import {
   computeValueEdge,
   formatAmericanOdds,
 } from "./sportsbookLinks";
+import { getStatValue } from "./streakEngine";
 import type { EvaluatedProp } from "./types";
 
 interface PropCardProps {
   prop: EvaluatedProp;
   isInSlip: boolean;
+  h2hDiff?: H2hLineupDiff | null;
   onAdjustLine: (key: string, nextLine: number) => void;
   onResetLine: (key: string) => void;
   onToggleSlip: (prop: EvaluatedProp) => void;
@@ -30,6 +33,7 @@ interface PropCardProps {
 export function PropCard({
   prop,
   isInSlip,
+  h2hDiff,
   onAdjustLine,
   onResetLine,
   onToggleSlip,
@@ -201,6 +205,26 @@ export function PropCard({
         const hasTeamAdd = (player.teammatesTradedIn?.length ?? 0) > 0;
         const hasOppAdd = (player.opponentTradedIn?.length ?? 0) > 0;
         const hasOut = (player.teammatesOut?.length ?? 0) > 0;
+        const h2hLogs = player.h2hLogs ?? [];
+        const h2hSummary =
+          h2hLogs.length > 0
+            ? (() => {
+                const vals = h2hLogs.map((g) => getStatValue(g, stat));
+                const hits = vals.filter((v) =>
+                  direction === "over" ? v > line : v < line,
+                ).length;
+                const avg = Number(
+                  (vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(1),
+                );
+                return {
+                  hits,
+                  total: h2hLogs.length,
+                  latest: h2hLogs[0],
+                  latestVal: vals[0],
+                  avg,
+                };
+              })()
+            : null;
         const stakesShort = player.gameStakes
           ? /cup/i.test(player.gameStakes)
             ? "NBA CUP"
@@ -210,6 +234,7 @@ export function PropCard({
           : null;
         const hasAnyBadge =
           Boolean(prop.matchup) ||
+          Boolean(h2hSummary) ||
           Boolean(stakesShort) ||
           Boolean(player.recentTrade) ||
           hasTeamAdd ||
@@ -255,6 +280,33 @@ export function PropCard({
                 {stakesShort ? (
                   <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
                     {stakesShort}
+                  </span>
+                ) : null}
+
+                {h2hSummary ? (
+                  <span
+                    className={`inline-flex items-center border bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                      h2hSummary.hits / h2hSummary.total >= 0.5
+                        ? "border-[#22c55e] text-[#22c55e]"
+                        : "border-[#ef4444] text-[#ef4444]"
+                    }`}
+                  >
+                    vs {player.opponentAbbr} {h2hSummary.hits}/{h2hSummary.total}
+                    {h2hSummary.total === 1
+                      ? ` (${h2hSummary.latestVal})`
+                      : ` (${h2hSummary.avg} avg)`}
+                  </span>
+                ) : null}
+
+                {h2hSummary && h2hDiff ? (
+                  <span
+                    className={`inline-flex items-center border bg-surface px-1.5 py-0.5 font-mono text-[10px] ${
+                      h2hDiff.sameCore
+                        ? "border-[#22c55e] text-[#22c55e]"
+                        : "border-[#eab308] text-[#eab308]"
+                    }`}
+                  >
+                    {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
                   </span>
                 ) : null}
 
@@ -350,11 +402,74 @@ export function PropCard({
                   </div>
                 ) : null}
 
+                {h2hSummary ? (
+                  <div className="space-y-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-muted">
+                        <strong className="text-text">
+                          Prior vs {player.opponentAbbr}:
+                        </strong>{" "}
+                        {h2hSummary.hits}/{h2hSummary.total}{" "}
+                        {direction === "over" ? "OVR" : "UND"} · Last{" "}
+                        {h2hSummary.latestVal} {stat} ({h2hSummary.latest.min}m
+                        on {h2hSummary.latest.date.slice(5)})
+                      </span>
+                      {h2hDiff ? (
+                        <span
+                          className={`shrink-0 font-semibold ${
+                            h2hDiff.sameCore
+                              ? "text-[#22c55e]"
+                              : "text-[#eab308]"
+                          }`}
+                        >
+                          {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
+                        </span>
+                      ) : null}
+                    </div>
+                    {h2hDiff && !h2hDiff.sameCore ? (
+                      <div className="space-y-0.5 pl-2 text-[10px] text-muted">
+                        {h2hDiff.teamOutFromThen.length > 0 ? (
+                          <p>
+                            <span className="text-[#ef4444]">
+                              {player.teamAbbr} OUT since then:
+                            </span>{" "}
+                            {h2hDiff.teamOutFromThen.join(", ")}
+                          </p>
+                        ) : null}
+                        {h2hDiff.teamNewTonight.length > 0 ? (
+                          <p>
+                            <span className="text-[#06b6d4]">
+                              {player.teamAbbr} NEW/BACK:
+                            </span>{" "}
+                            {h2hDiff.teamNewTonight.join(", ")}
+                          </p>
+                        ) : null}
+                        {h2hDiff.oppOutFromThen.length > 0 ? (
+                          <p>
+                            <span className="text-[#ef4444]">
+                              {player.opponentAbbr} OUT since then:
+                            </span>{" "}
+                            {h2hDiff.oppOutFromThen.join(", ")}
+                          </p>
+                        ) : null}
+                        {h2hDiff.oppNewTonight.length > 0 ? (
+                          <p>
+                            <span className="text-[#06b6d4]">
+                              {player.opponentAbbr} NEW/BACK:
+                            </span>{" "}
+                            {h2hDiff.oppNewTonight.join(", ")}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {player.gameStakes ? (
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-[#eab308]">
-                      <strong>Stakes:</strong> {player.gameStakes} (tighter
-                      starter rotation)
+                      <strong>Stakes:</strong> {player.gameStakes} (more starter
+                      min, {direction === "over" ? "helps Over" : "hurts Under"})
                     </span>
                     {(player.projMin ?? player.avgMin) >= 28 ? (
                       <span className="shrink-0 font-semibold text-muted">

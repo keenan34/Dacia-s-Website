@@ -2,74 +2,31 @@ import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import {
+  computeH2hLineupDiff,
+  fetchH2hLineups,
+  type H2hLineupDiff,
+} from "./h2hLineup";
 import { getStatValue } from "./streakEngine";
 import type {
   EvaluatedProp,
   H2hRotationPlayer,
-  NbaH2hResponse,
   NbaPlayerSlateData,
 } from "./types";
 
 interface PlayerLogModalProps {
   prop: EvaluatedProp;
   slatePlayers?: NbaPlayerSlateData[];
+  h2hGames?: Record<string, Record<string, H2hRotationPlayer[]>>;
   onClose: () => void;
 }
 
 type LogSplit = "all" | "venue" | "h2h";
 
-interface H2hLineupDiff {
-  sameCore: boolean;
-  teamOutFromThen: string[];
-  teamNewTonight: string[];
-  oppOutFromThen: string[];
-  oppNewTonight: string[];
-}
-
-async function fetchH2hLineups(gameIds: string[]): Promise<NbaH2hResponse> {
-  const res = await fetch(
-    `/api/nba/h2h?gameIds=${encodeURIComponent(gameIds.join(","))}`,
-  );
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} loading H2H lineups`);
-  }
-  return (await res.json()) as NbaH2hResponse;
-}
-
-function lastName(full: string): string {
-  const parts = full.trim().split(/\s+/);
-  return parts.length >= 2 ? parts[parts.length - 1] : full;
-}
-
-function compareTeamLineup(
-  priorRotation: H2hRotationPlayer[] | undefined,
-  tonightActive: NbaPlayerSlateData[],
-): { outFromThen: string[]; newTonight: string[] } {
-  if (!priorRotation || priorRotation.length === 0) {
-    return { outFromThen: [], newTonight: [] };
-  }
-  const tonightIds = new Set(tonightActive.map((p) => p.id));
-  const priorIds = new Set(priorRotation.map((p) => p.id));
-
-  // Core players (18+ min) from that prior H2H game who are NOT active tonight
-  const outFromThen = priorRotation
-    .filter((p) => p.min >= 18 && !tonightIds.has(p.id))
-    .slice(0, 4)
-    .map((p) => `${lastName(p.name)} (${p.min}m)`);
-
-  // Core players active tonight (18+ proj/avg min) who didn't play 15+ min in that prior H2H game
-  const newTonight = tonightActive
-    .filter((p) => (p.projMin ?? p.avgMin) >= 18 && !priorIds.has(p.id))
-    .sort((a, b) => (b.projMin ?? b.avgMin) - (a.projMin ?? a.avgMin))
-    .slice(0, 4)
-    .map((p) => lastName(p.name));
-
-  return { outFromThen, newTonight };
-}
-
 export function PlayerLogModal({
   prop,
   slatePlayers = [],
+  h2hGames,
   onClose,
 }: PlayerLogModalProps) {
   const { player, stat, line, direction } = prop;
@@ -80,53 +37,42 @@ export function PlayerLogModal({
     [player.h2hLogs],
   );
 
+  const missingH2hIds = useMemo(
+    () => h2hGameIds.filter((id) => !h2hGames?.[id]),
+    [h2hGameIds, h2hGames],
+  );
+
   const { data: h2hData, isLoading: h2hLoading } = useQuery({
-    queryKey: ["nba", "h2h", h2hGameIds.join(",")],
-    queryFn: () => fetchH2hLineups(h2hGameIds),
-    enabled: split === "h2h" && h2hGameIds.length > 0,
+    queryKey: ["nba", "h2h", missingH2hIds.join(",")],
+    queryFn: () => fetchH2hLineups(missingH2hIds),
+    enabled: split === "h2h" && missingH2hIds.length > 0,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
 
   const h2hDiffByGameId = useMemo(() => {
     const map = new Map<string, H2hLineupDiff>();
-    if (!h2hData?.games || slatePlayers.length === 0) return map;
-
-    const teamKey = player.teamAbbr.toUpperCase();
-    const oppKey = player.opponentAbbr.toUpperCase();
-    const tonightTeam = slatePlayers.filter(
-      (p) => p.teamAbbr.toUpperCase() === teamKey,
-    );
-    const tonightOpp = slatePlayers.filter(
-      (p) => p.teamAbbr.toUpperCase() === oppKey,
-    );
+    if (slatePlayers.length === 0) return map;
 
     for (const gameId of h2hGameIds) {
-      const gameRotations = h2hData.games[gameId];
-      if (!gameRotations) continue;
-      const teamCmp = compareTeamLineup(gameRotations[teamKey], tonightTeam);
-      const oppCmp = compareTeamLineup(gameRotations[oppKey], tonightOpp);
-      if (
-        !gameRotations[teamKey]?.length &&
-        !gameRotations[oppKey]?.length
-      ) {
-        continue;
-      }
-      const sameCore =
-        teamCmp.outFromThen.length === 0 &&
-        teamCmp.newTonight.length === 0 &&
-        oppCmp.outFromThen.length === 0 &&
-        oppCmp.newTonight.length === 0;
-      map.set(gameId, {
-        sameCore,
-        teamOutFromThen: teamCmp.outFromThen,
-        teamNewTonight: teamCmp.newTonight,
-        oppOutFromThen: oppCmp.outFromThen,
-        oppNewTonight: oppCmp.newTonight,
+      const gameRotations = h2hGames?.[gameId] ?? h2hData?.games?.[gameId];
+      const diff = computeH2hLineupDiff({
+        gameRotations,
+        teamAbbr: player.teamAbbr,
+        opponentAbbr: player.opponentAbbr,
+        slatePlayers,
       });
+      if (diff) map.set(gameId, diff);
     }
     return map;
-  }, [h2hData, h2hGameIds, player.opponentAbbr, player.teamAbbr, slatePlayers]);
+  }, [
+    h2hData,
+    h2hGameIds,
+    h2hGames,
+    player.opponentAbbr,
+    player.teamAbbr,
+    slatePlayers,
+  ]);
 
   const visibleLogs = useMemo(() => {
     if (split === "venue") {

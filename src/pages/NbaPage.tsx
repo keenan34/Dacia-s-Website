@@ -14,6 +14,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/features/auth/AuthContext";
 import { BetSlipBar } from "@/features/nba/BetSlipBar";
+import {
+  computeH2hLineupDiff,
+  fetchH2hLineups,
+  type H2hLineupDiff,
+} from "@/features/nba/h2hLineup";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard } from "@/features/nba/PropCard";
 import {
@@ -281,6 +286,43 @@ export function NbaPage() {
     () => new Map(players.map((p) => [p.id, p])),
     [players],
   );
+
+  // Batch-fetch the most recent prior H2H game rotation for each matchup on tonight's slate (cached 12h on CDN)
+  const slateLatestH2hGameIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const p of players) {
+      const latestId = p.h2hLogs?.[0]?.gameId;
+      if (latestId) ids.add(latestId);
+    }
+    return Array.from(ids).sort();
+  }, [players]);
+
+  const { data: h2hSlateData } = useQuery({
+    queryKey: ["nba", "h2h-slate", slateLatestH2hGameIds.join(",")],
+    queryFn: () => fetchH2hLineups(slateLatestH2hGameIds),
+    enabled: slateLatestH2hGameIds.length > 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+
+  const latestH2hDiffByPlayerId = useMemo(() => {
+    const map = new Map<string, H2hLineupDiff>();
+    const gamesMap = h2hSlateData?.games;
+    if (!gamesMap || players.length === 0) return map;
+
+    for (const p of players) {
+      const latestId = p.h2hLogs?.[0]?.gameId;
+      if (!latestId) continue;
+      const diff = computeH2hLineupDiff({
+        gameRotations: gamesMap[latestId],
+        teamAbbr: p.teamAbbr,
+        opponentAbbr: p.opponentAbbr,
+        slatePlayers: players,
+      });
+      if (diff) map.set(p.id, diff);
+    }
+    return map;
+  }, [h2hSlateData, players]);
 
   const selectedPlayer = selectedPlayerId
     ? (playersById.get(selectedPlayerId) ?? null)
@@ -1582,6 +1624,7 @@ export function NbaPage() {
                     key={prop.key}
                     prop={prop}
                     isInSlip={slipIds.has(legId)}
+                    h2hDiff={latestH2hDiffByPlayerId.get(prop.player.id)}
                     onAdjustLine={handleAdjustLine}
                     onResetLine={handleResetLine}
                     onToggleSlip={handleToggleSlip}
@@ -1606,6 +1649,7 @@ export function NbaPage() {
           <PlayerLogModal
             prop={inspectedProp}
             slatePlayers={players}
+            h2hGames={h2hSlateData?.games}
             onClose={() => setInspectedProp(null)}
           />
         ) : null}

@@ -89,14 +89,20 @@ export default async function handler(
       .map((s) => s.trim())
       .filter((s) => /^\d{6,14}$/.test(s));
 
-    const uniqueIds = Array.from(new Set(rawIds)).slice(0, 6);
+    const uniqueIds = Array.from(new Set(rawIds)).slice(0, 20);
     const games: Record<string, Record<string, H2hRotationPlayer[]>> = {};
 
-    await Promise.all(
-      uniqueIds.map(async (id) => {
-        games[id] = await fetchGameRotation(id);
-      }),
+    let nextIdx = 0;
+    const workers = Array.from(
+      { length: Math.min(8, uniqueIds.length) },
+      async () => {
+        while (nextIdx < uniqueIds.length) {
+          const id = uniqueIds[nextIdx++];
+          games[id] = await fetchGameRotation(id);
+        }
+      },
     );
+    await Promise.all(workers);
 
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json");
