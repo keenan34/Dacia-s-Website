@@ -291,4 +291,42 @@ describe("NBA streakEngine", () => {
     });
     expect(filtered.map((p) => p.player.id)).toEqual(["clean"]);
   });
+
+  it("hides un-offered baseline props when booksOnly is true", () => {
+    const offered: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "offered",
+      bookLines: { STL: 0.5 },
+    };
+    const unoffered: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "unoffered",
+      bookLines: { PTS: 26.5 },
+    };
+
+    const stlBooksOnly = rankHottestProps({
+      players: [offered, unoffered],
+      direction: "over",
+      statFilter: "STL",
+      gameFilter: "ALL",
+      minL5Hits: 0,
+      search: "",
+      customLines: {},
+      booksOnly: true,
+    });
+    expect(stlBooksOnly.map((p) => p.player.id)).toEqual(["offered"]);
+
+    // When booksOnly is false, both offered and un-offered baseline props appear
+    const stlAll = rankHottestProps({
+      players: [offered, unoffered],
+      direction: "over",
+      statFilter: "STL",
+      gameFilter: "ALL",
+      minL5Hits: 0,
+      search: "",
+      customLines: {},
+      booksOnly: false,
+    });
+    expect(stlAll.map((p) => p.player.id)).toEqual(["offered", "unoffered"]);
+  });
 });

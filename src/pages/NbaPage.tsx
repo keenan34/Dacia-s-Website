@@ -106,6 +106,7 @@ export function NbaPage() {
   const [matchupFilter, setMatchupFilter] = useState<MatchupFilter>("ALL");
   const [sortBy, setSortBy] = useState<PropSortMode>("hot");
   const [hideRedFlags, setHideRedFlags] = useState<boolean>(false);
+  const [booksOnly, setBooksOnly] = useState<boolean>(true);
   const [filterGuideOpen, setFilterGuideOpen] = useState<boolean>(false);
   const [selectedGameId, setSelectedGameId] = useState<string>("ALL");
   const [search, setSearch] = useState("");
@@ -174,6 +175,7 @@ export function NbaPage() {
     matchupFilter,
     sortBy,
     hideRedFlags,
+    booksOnly,
     selectedGameId,
     selectedPlayerId,
     search,
@@ -256,6 +258,7 @@ export function NbaPage() {
         const dkStats = dkBrowserMatches.get(normalizePlayerName(updated.name));
         if (dkStats) {
           const mergedMatches = { ...(updated.bookMatches ?? {}) };
+          const mergedLines = { ...(updated.bookLines ?? {}) };
           for (const [statKey, dkStatMatch] of Object.entries(dkStats)) {
             const st = statKey as NbaStatKey;
             const cur = mergedMatches[st] ?? {};
@@ -273,8 +276,22 @@ export function NbaPage() {
                   : {}),
               },
             };
+            if (mergedLines[st] === undefined) {
+              const dkLine =
+                dkStatMatch?.over?.draftkings?.line ??
+                dkStatMatch?.under?.draftkings?.line;
+              if (typeof dkLine === "number") {
+                mergedLines[st] = dkLine;
+              }
+            }
           }
-          updated = { ...updated, bookMatches: mergedMatches };
+          updated = {
+            ...updated,
+            bookMatches: mergedMatches,
+            ...(Object.keys(mergedLines).length > 0
+              ? { bookLines: mergedLines }
+              : {}),
+          };
         }
       }
 
@@ -377,6 +394,13 @@ export function NbaPage() {
         ? players.filter((p) => p.gameState === "pre")
         : players;
 
+    const hasAnyLiveBookLines = playersForRanking.some(
+      (p) =>
+        (p.gameState ?? "pre") === "pre" &&
+        p.bookLines &&
+        Object.keys(p.bookLines).length > 0,
+    );
+
     return rankHottestProps({
       players: playersForRanking,
       direction,
@@ -389,9 +413,11 @@ export function NbaPage() {
       matchupFilter: isSearching ? "ALL" : matchupFilter,
       sortBy,
       hideRedFlags: isSearching ? false : hideRedFlags,
+      booksOnly: isSearching ? false : booksOnly && hasAnyLiveBookLines,
     });
   }, [
     activeGameIdForTab,
+    booksOnly,
     customLines,
     defenseByTeam,
     direction,
@@ -1036,20 +1062,32 @@ export function NbaPage() {
 
             <div className="space-y-1">
               <span className="block font-mono text-[10px] text-muted">
-                Safety &amp; Guide
+                Safety &amp; Books
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBooksOnly((prev) => !prev)}
+                  title="Show only props with live FanDuel/DraftKings lines (auto-falls back to Avg if books haven't posted yet)"
+                  className={`h-9 flex-1 cursor-pointer border px-1.5 font-mono text-[11px] transition-colors ${
+                    booksOnly
+                      ? "border-text bg-text font-semibold text-bg"
+                      : "border-border bg-bg text-muted hover:text-text"
+                  }`}
+                >
+                  Books Only
+                </button>
                 <button
                   type="button"
                   onClick={() => setHideRedFlags((prev) => !prev)}
                   title="Hide Blowout (11+ spread), B2B, and Minutes Restriction spots"
-                  className={`h-9 flex-1 cursor-pointer border px-2 font-mono text-xs transition-colors ${
+                  className={`h-9 flex-1 cursor-pointer border px-1.5 font-mono text-[11px] transition-colors ${
                     hideRedFlags
                       ? "border-[#22c55e] bg-[#22c55e] font-semibold text-bg"
                       : "border-border bg-bg text-muted hover:text-text"
                   }`}
                 >
-                  No Red Flags
+                  No Flags
                 </button>
                 <button
                   type="button"
@@ -1072,16 +1110,10 @@ export function NbaPage() {
           {filterGuideOpen ? (
             <div className="grid gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <strong className="text-[#22c55e]">Good+</strong>{" "}
+                <strong className="text-[#22c55e]">Good+ / Smash</strong>{" "}
                 {direction === "over"
-                  ? "Favorable defenses (#20–#30 softest vs position & team)."
-                  : "Stingy defenses (#1–#11 toughest vs position & team)."}
-              </div>
-              <div>
-                <strong className="text-[#22c55e]">Smash</strong>{" "}
-                {direction === "over"
-                  ? "Elite Over spots (#25–#30 softest defenses)."
-                  : "Elite Under spots (#1–#6 toughest defenses)."}
+                  ? "Favorable (#20–#30) and elite (#25–#30) soft defenses."
+                  : "Stingy (#1–#11) and elite (#1–#6) tough defenses."}
               </div>
               <div>
                 <strong className="text-text">Hottest / Best Edge</strong>{" "}
@@ -1089,9 +1121,14 @@ export function NbaPage() {
                 by highest +X% Edge vs live book odds.
               </div>
               <div>
-                <strong className="text-text">No Red Flags</strong> Hides
-                Blowout (11+ spread), B2B (0 days rest), and Minutes Restriction
-                plays.
+                <strong className="text-text">Books Only</strong> Hides
+                un-offered Avg baseline props so you only see live
+                FanDuel/DraftKings lines (auto-falls back if books aren&apos;t
+                up yet).
+              </div>
+              <div>
+                <strong className="text-text">No Flags</strong> Hides Blowout
+                (11+ spread), B2B (0 days rest), and Minutes Restriction plays.
               </div>
             </div>
           ) : null}

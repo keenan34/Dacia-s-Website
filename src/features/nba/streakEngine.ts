@@ -364,6 +364,7 @@ export function rankHottestProps(input: {
   matchupFilter?: MatchupFilter;
   sortBy?: PropSortMode;
   hideRedFlags?: boolean;
+  booksOnly?: boolean;
 }): EvaluatedProp[] {
   const {
     players,
@@ -377,6 +378,7 @@ export function rankHottestProps(input: {
     matchupFilter = "ALL",
     sortBy = "hot",
     hideRedFlags = false,
+    booksOnly = false,
   } = input;
 
   const q = search.trim().toLowerCase();
@@ -414,6 +416,17 @@ export function rankHottestProps(input: {
         customLine: customLines[overrideKey],
         defenseByTeam,
       });
+
+      // When Books Only is active on upcoming games, hide un-offered Avg baseline props
+      if (
+        booksOnly &&
+        !q &&
+        (player.gameState ?? "pre") === "pre" &&
+        !evaluated.isLiveBookLine &&
+        !evaluated.isCustomLine
+      ) {
+        continue;
+      }
 
       // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
       // unless the user explicitly filtered to that stat, searched, or set a custom line

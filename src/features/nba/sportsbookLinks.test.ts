@@ -207,4 +207,51 @@ describe("sportsbookLinks", () => {
     });
     expect(edge!.edgePct).toBeGreaterThanOrEqual(15);
   });
+
+  it("parses DraftKings defense subcategories (STL 13508, BLK 13780, STL+BLK 13781)", () => {
+    const dkDefMarkets: DraftKingsRawMarket[] = [
+      { id: "m-stl", eventId: "35151110", subcategoryId: "13508", marketType: { name: "Steals O/U" } },
+      { id: "m-blk", eventId: "35151110", subcategoryId: "13780", marketType: { name: "Blocks O/U" } },
+      { id: "m-sb", eventId: "35151110", subcategoryId: "13781", marketType: { name: "Steals + Blocks O/U" } },
+    ];
+    const dkDefSelections: DraftKingsRawSelection[] = [
+      {
+        id: "sel-stl",
+        marketId: "m-stl",
+        outcomeType: "Over",
+        points: 2.5,
+        displayOdds: { american: "+110" },
+        tags: ["MainPointLine"],
+        participants: [{ name: "Dyson Daniels" }],
+      },
+      {
+        id: "sel-blk",
+        marketId: "m-blk",
+        outcomeType: "Over",
+        points: 0.5,
+        displayOdds: { american: "-125" },
+        tags: ["MainPointLine"],
+        participants: [{ name: "Derrick White" }],
+      },
+      {
+        id: "sel-sb",
+        marketId: "m-sb",
+        outcomeType: "Over",
+        points: 1.5,
+        displayOdds: { american: "-105" },
+        tags: ["MainPointLine"],
+        participants: [{ name: "Derrick White" }],
+      },
+    ];
+
+    const parsed = parseDraftKingsMarkets(dkDefMarkets, dkDefSelections);
+    expect(parsed.get("dyson daniels")?.STL?.over?.draftkings).toEqual({
+      eventId: "35151110",
+      outcomeId: "sel-stl",
+      line: 2.5,
+      odds: 110,
+    });
+    expect(parsed.get("derrick white")?.BLK?.over?.draftkings?.line).toBe(0.5);
+    expect(parsed.get("derrick white")?.["STL+BLK"]?.over?.draftkings?.line).toBe(1.5);
+  });
 });

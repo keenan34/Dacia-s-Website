@@ -638,6 +638,7 @@ async function fetchFanDuelBookMatches(
     "player-assists",
     "player-threes",
     "player-combos",
+    "player-defense",
   ];
 
   const tasks: Array<{ eventId: string; tab: string }> = [];
@@ -721,6 +722,9 @@ const DK_SUBCAT_TO_STAT: Record<string, BookStatKey> = {
   "12495": "AST",
   "12497": "3PM",
   "5001": "PRA",
+  "13508": "STL",
+  "13780": "BLK",
+  "13781": "STL+BLK",
 };
 
 async function fetchDraftKingsBookMatches(): Promise<
@@ -732,7 +736,7 @@ async function fetchDraftKingsBookMatches(): Promise<
     "https://sportsbook-nash.draftkings.com/sites/US-IL-SB/api/sportscontent/controldata/league/leagueSubcategory/v1/markets" +
     "?isBatchable=false&templateVars=42648" +
     "&eventsQuery=%24filter%3DleagueId%20eq%20%2742648%27" +
-    "&marketsQuery=%24filter%3DclientMetadata%2FsubCategoryId%20in%20%28%2712488%27%2C%2712492%27%2C%2712495%27%2C%2712497%27%2C%275001%27%29" +
+    "&marketsQuery=%24filter%3DclientMetadata%2FsubCategoryId%20in%20%28%2712488%27%2C%2712492%27%2C%2712495%27%2C%2712497%27%2C%275001%27%2C%2713508%27%2C%2713780%27%2C%2713781%27%29" +
     "&include=Events&entity=events";
 
   const payload = await fetchJson<{
