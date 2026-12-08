@@ -250,381 +250,488 @@ export function PropCard({
 
         if (!hasAnyBadge) return null;
 
+        const hasMatchupOrH2h = Boolean(prop.matchup) || Boolean(h2hSummary);
+        const hasContextAlerts =
+          Boolean(stakesShort) ||
+          Boolean(player.recentTrade) ||
+          hasTeamAdd ||
+          hasOppAdd ||
+          Boolean(player.isB2B) ||
+          isBlowout ||
+          player.returningDaysOff !== undefined ||
+          Boolean(player.minutesRestriction) ||
+          hasTeamRet ||
+          hasOppRet ||
+          hasOut ||
+          Boolean(player.injuryStatus);
+
+        const hasMinutesSection =
+          player.projMin !== undefined ||
+          Boolean(player.gameStakes) ||
+          Boolean(player.minutesRestriction) ||
+          isBlowout ||
+          Boolean(player.isB2B);
+
+        const hasRosterSection =
+          Boolean(player.recentTrade) ||
+          hasTeamAdd ||
+          hasOppAdd ||
+          player.returningDaysOff !== undefined ||
+          hasTeamRet ||
+          hasOppRet ||
+          hasOut ||
+          Boolean(player.injuryNote);
+
         const fmtDelta = (n: number) => (n > 0 ? `+${n}` : String(n));
 
         return (
-          <div className="space-y-1.5">
+          <div className="border border-border bg-bg">
+            {/* Clickable organized summary box */}
             <button
               type="button"
               onClick={() => setNudgesOpen((prev) => !prev)}
               aria-expanded={nudgesOpen}
-              className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-1.5 border border-border bg-bg px-2.5 py-1.5 text-left transition-colors hover:border-border-strong"
+              className="w-full cursor-pointer text-left transition-colors hover:bg-surface-hover"
             >
-              <div className="flex flex-wrap items-center gap-1.5">
-                {prop.matchup ? (
-                  <span
-                    className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                      prop.matchup.grade === "smash"
-                        ? "border-[#22c55e] bg-surface text-[#22c55e]"
-                        : prop.matchup.grade === "good"
-                          ? "border-border bg-surface text-[#22c55e]"
-                          : prop.matchup.grade === "tough"
-                            ? "border-[#ef4444] bg-surface text-[#ef4444]"
-                            : "border-border bg-surface text-muted"
-                    }`}
-                  >
-                    {prop.matchup.headline}
-                  </span>
-                ) : null}
-
-                {stakesShort ? (
-                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
-                    {stakesShort}
-                  </span>
-                ) : null}
-
-                {h2hSummary ? (
-                  <span
-                    className={`inline-flex items-center border bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                      h2hSummary.hits / h2hSummary.total >= 0.5
-                        ? "border-[#22c55e] text-[#22c55e]"
-                        : "border-[#ef4444] text-[#ef4444]"
-                    }`}
-                  >
-                    vs {player.opponentAbbr} {h2hSummary.hits}/{h2hSummary.total}
-                    {h2hSummary.total === 1
-                      ? ` (${h2hSummary.latestVal})`
-                      : ` (${h2hSummary.avg} avg)`}
-                  </span>
-                ) : null}
-
-                {h2hSummary && h2hDiff ? (
-                  <span
-                    className={`inline-flex items-center border bg-surface px-1.5 py-0.5 font-mono text-[10px] ${
-                      h2hDiff.sameCore
-                        ? "border-[#22c55e] text-[#22c55e]"
-                        : "border-[#eab308] text-[#eab308]"
-                    }`}
-                  >
-                    {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
-                  </span>
-                ) : null}
-
-                {player.recentTrade ? (
-                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#a855f7]">
-                    NEW TEAM ({player.recentTrade.prevTeamAbbr})
-                  </span>
-                ) : null}
-
-                {hasTeamAdd ? (
-                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
-                    TEAM ADD
-                  </span>
-                ) : null}
-
-                {hasOppAdd ? (
-                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
-                    OPP ADD
-                  </span>
-                ) : null}
-
-                {player.isB2B ? (
-                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
-                    B2B
-                  </span>
-                ) : null}
-
-                {isBlowout ? (
-                  <span className="inline-flex items-center border border-[#f97316] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
-                    Blowout
-                  </span>
-                ) : null}
-
-                {player.returningDaysOff !== undefined ? (
-                  <span className="inline-flex items-center border border-[#06b6d4] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#06b6d4]">
-                    RET {player.returningDaysOff}d
-                  </span>
-                ) : null}
-
-                {player.minutesRestriction ? (
-                  <span className="inline-flex items-center border border-[#f97316] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
-                    {player.minutesRestriction}
-                  </span>
-                ) : null}
-
-                {hasTeamRet ? (
-                  <span className="inline-flex items-center border border-[#06b6d4] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#06b6d4]">
-                    TEAM RET
-                  </span>
-                ) : null}
-
-                {hasOppRet ? (
-                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
-                    OPP RET
-                  </span>
-                ) : null}
-
-                {hasOut ? (
-                  <span className="inline-flex items-center border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                    {player.teammatesOut!.length} OUT
-                  </span>
-                ) : null}
-
-                {player.injuryStatus ? (
-                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
-                    {player.injuryStatus}
-                  </span>
-                ) : null}
-              </div>
-
-              {nudgesOpen ? (
-                <ChevronUp
-                  className="h-3.5 w-3.5 shrink-0 text-muted"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ChevronDown
-                  className="h-3.5 w-3.5 shrink-0 text-muted"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            {nudgesOpen ? (
-              <div className="space-y-1.5 border border-border-strong bg-bg p-2.5 font-mono text-[11px]">
-                {player.projMin !== undefined ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-muted">
-                      <strong className="text-text">Projected Min:</strong>{" "}
-                      {player.projMin}m (vs {player.avgMin}m L5)
-                      {player.projMinNote ? ` · ${player.projMinNote}` : ""}
-                    </span>
-                  </div>
-                ) : null}
-
-                {h2hSummary ? (
-                  <div className="space-y-0.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-muted">
-                        <strong className="text-text">
-                          Prior vs {player.opponentAbbr}:
-                        </strong>{" "}
-                        {h2hSummary.hits}/{h2hSummary.total}{" "}
-                        {direction === "over" ? "OVR" : "UND"} · Last{" "}
-                        {h2hSummary.latestVal} {stat} ({h2hSummary.latest.min}m
-                        on {h2hSummary.latest.date.slice(5)})
-                      </span>
-                      {h2hDiff ? (
+              {/* Tier 1: Matchup & Prior H2H */}
+              {hasMatchupOrH2h ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                  <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2">
+                    {prop.matchup ? (
+                      <div className="min-w-0">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-muted">
+                          Matchup
+                        </span>
                         <span
-                          className={`shrink-0 font-semibold ${
-                            h2hDiff.sameCore
+                          className={`block truncate font-mono text-[11px] font-semibold ${
+                            prop.matchup.grade === "smash" ||
+                            prop.matchup.grade === "good"
                               ? "text-[#22c55e]"
-                              : "text-[#eab308]"
+                              : prop.matchup.grade === "tough"
+                                ? "text-[#ef4444]"
+                                : "text-text"
                           }`}
                         >
-                          {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
+                          {prop.matchup.headline}
                         </span>
-                      ) : null}
-                    </div>
-                    {h2hDiff && !h2hDiff.sameCore ? (
-                      <div className="space-y-0.5 pl-2 text-[10px] text-muted">
-                        {h2hDiff.teamOutFromThen.length > 0 ? (
-                          <p>
-                            <span className="text-[#ef4444]">
-                              {player.teamAbbr} OUT since then:
-                            </span>{" "}
-                            {h2hDiff.teamOutFromThen.join(", ")}
-                          </p>
-                        ) : null}
-                        {h2hDiff.teamNewTonight.length > 0 ? (
-                          <p>
-                            <span className="text-[#06b6d4]">
-                              {player.teamAbbr} NEW/BACK:
-                            </span>{" "}
-                            {h2hDiff.teamNewTonight.join(", ")}
-                          </p>
-                        ) : null}
-                        {h2hDiff.oppOutFromThen.length > 0 ? (
-                          <p>
-                            <span className="text-[#ef4444]">
-                              {player.opponentAbbr} OUT since then:
-                            </span>{" "}
-                            {h2hDiff.oppOutFromThen.join(", ")}
-                          </p>
-                        ) : null}
-                        {h2hDiff.oppNewTonight.length > 0 ? (
-                          <p>
-                            <span className="text-[#06b6d4]">
-                              {player.opponentAbbr} NEW/BACK:
-                            </span>{" "}
-                            {h2hDiff.oppNewTonight.join(", ")}
-                          </p>
+                      </div>
+                    ) : null}
+
+                    {h2hSummary ? (
+                      <div className="min-w-0 sm:border-l sm:border-border sm:pl-2">
+                        <span className="block font-mono text-[9px] uppercase tracking-wider text-muted">
+                          Prior vs {player.opponentAbbr}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px]">
+                          <span
+                            className={`font-semibold ${
+                              h2hSummary.hits / h2hSummary.total >= 0.5
+                                ? "text-[#22c55e]"
+                                : "text-[#ef4444]"
+                            }`}
+                          >
+                            {h2hSummary.hits}/{h2hSummary.total} (
+                            {h2hSummary.total === 1
+                              ? h2hSummary.latestVal
+                              : `${h2hSummary.avg} avg`}
+                            )
+                          </span>
+                          {h2hDiff ? (
+                            <span
+                              className={`text-[10px] ${
+                                h2hDiff.sameCore
+                                  ? "text-[#22c55e]"
+                                  : "text-[#eab308]"
+                              }`}
+                            >
+                              · {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {nudgesOpen ? (
+                    <ChevronUp
+                      className="h-3.5 w-3.5 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ChevronDown
+                      className="h-3.5 w-3.5 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+              ) : null}
+
+              {/* Tier 2: Compact Context & Alert Strip */}
+              {hasContextAlerts ? (
+                <div
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1.5 ${
+                    hasMatchupOrH2h ? "border-t border-border bg-surface" : ""
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {stakesShort ? (
+                      <span className="inline-flex items-center border-l-2 border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
+                        {stakesShort}
+                      </span>
+                    ) : null}
+
+                    {player.minutesRestriction ? (
+                      <span className="inline-flex items-center border-l-2 border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
+                        {player.minutesRestriction}
+                      </span>
+                    ) : null}
+
+                    {isBlowout ? (
+                      <span className="inline-flex items-center border-l-2 border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]">
+                        Blowout
+                      </span>
+                    ) : null}
+
+                    {player.isB2B ? (
+                      <span className="inline-flex items-center border-l-2 border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
+                        B2B
+                      </span>
+                    ) : null}
+
+                    {player.recentTrade ? (
+                      <span className="inline-flex items-center border-l-2 border-[#a855f7] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#a855f7]">
+                        NEW TEAM ({player.recentTrade.prevTeamAbbr})
+                      </span>
+                    ) : null}
+
+                    {hasTeamAdd ? (
+                      <span className="inline-flex items-center border-l-2 border-[#a855f7] bg-bg px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
+                        TEAM ADD
+                      </span>
+                    ) : null}
+
+                    {hasOppAdd ? (
+                      <span className="inline-flex items-center border-l-2 border-[#a855f7] bg-bg px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
+                        OPP ADD
+                      </span>
+                    ) : null}
+
+                    {player.returningDaysOff !== undefined ? (
+                      <span className="inline-flex items-center border-l-2 border-[#06b6d4] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#06b6d4]">
+                        RET {player.returningDaysOff}d
+                      </span>
+                    ) : null}
+
+                    {hasTeamRet ? (
+                      <span className="inline-flex items-center border-l-2 border-[#06b6d4] bg-bg px-1.5 py-0.5 font-mono text-[10px] text-[#06b6d4]">
+                        TEAM RET
+                      </span>
+                    ) : null}
+
+                    {hasOppRet ? (
+                      <span className="inline-flex items-center border-l-2 border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
+                        OPP RET
+                      </span>
+                    ) : null}
+
+                    {hasOut ? (
+                      <span className="inline-flex items-center border-l-2 border-border-strong bg-bg px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                        {player.teammatesOut!.length} OUT
+                      </span>
+                    ) : null}
+
+                    {player.injuryStatus ? (
+                      <span className="inline-flex items-center border-l-2 border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] text-[#eab308]">
+                        {player.injuryStatus}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {!hasMatchupOrH2h ? (
+                    nudgesOpen ? (
+                      <ChevronUp
+                        className="h-3.5 w-3.5 shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChevronDown
+                        className="h-3.5 w-3.5 shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                    )
+                  ) : null}
+                </div>
+              ) : null}
+            </button>
+
+            {/* Expanded Structured Breakdown */}
+            {nudgesOpen ? (
+              <div className="divide-y divide-border border-t border-border-strong bg-bg font-mono text-[11px]">
+                {/* Section 1: Matchup & Prior H2H */}
+                {hasMatchupOrH2h ? (
+                  <div className="space-y-1.5 p-2.5">
+                    <span className="block text-[9px] uppercase tracking-wider text-muted">
+                      Matchup &amp; H2H
+                    </span>
+
+                    {prop.matchup ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-muted">
+                          <strong className="text-text">Defense:</strong>{" "}
+                          {prop.matchup.dvpRank && prop.matchup.position
+                            ? `${prop.matchup.opponentAbbr} #${prop.matchup.dvpRank} vs ${prop.matchup.position} (${prop.matchup.dvpAllowedPer36}/36m) · #${prop.matchup.overallRank} Tm (${prop.matchup.overallAllowed}/G)`
+                            : `${prop.matchup.opponentAbbr} #${prop.matchup.overallRank} overall (${prop.matchup.overallAllowed}/G allowed)`}
+                        </span>
+                        <span
+                          className={`shrink-0 font-semibold ${
+                            prop.matchup.scoreDelta > 0
+                              ? "text-[#22c55e]"
+                              : prop.matchup.scoreDelta < 0
+                                ? "text-[#ef4444]"
+                                : "text-muted"
+                          }`}
+                        >
+                          {prop.matchup.scoreDelta !== 0
+                            ? `${fmtDelta(prop.matchup.scoreDelta)} score`
+                            : "Neutral"}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {h2hSummary ? (
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-muted">
+                            <strong className="text-text">
+                              vs {player.opponentAbbr}:
+                            </strong>{" "}
+                            {h2hSummary.hits}/{h2hSummary.total}{" "}
+                            {direction === "over" ? "OVR" : "UND"} · Last{" "}
+                            {h2hSummary.latestVal} {stat} (
+                            {h2hSummary.latest.min}m on{" "}
+                            {h2hSummary.latest.date.slice(5)})
+                          </span>
+                          {h2hDiff ? (
+                            <span
+                              className={`shrink-0 font-semibold ${
+                                h2hDiff.sameCore
+                                  ? "text-[#22c55e]"
+                                  : "text-[#eab308]"
+                              }`}
+                            >
+                              {h2hDiff.sameCore ? "Same lineup" : "Diff lineup"}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {h2hDiff && !h2hDiff.sameCore ? (
+                          <div className="space-y-0.5 border-l-2 border-border-strong pl-2 text-[10px] text-muted">
+                            {h2hDiff.teamOutFromThen.length > 0 ? (
+                              <p>
+                                <span className="text-[#ef4444]">
+                                  {player.teamAbbr} OUT since then:
+                                </span>{" "}
+                                {h2hDiff.teamOutFromThen.join(", ")}
+                              </p>
+                            ) : null}
+                            {h2hDiff.teamNewTonight.length > 0 ? (
+                              <p>
+                                <span className="text-[#06b6d4]">
+                                  {player.teamAbbr} NEW/BACK:
+                                </span>{" "}
+                                {h2hDiff.teamNewTonight.join(", ")}
+                              </p>
+                            ) : null}
+                            {h2hDiff.oppOutFromThen.length > 0 ? (
+                              <p>
+                                <span className="text-[#ef4444]">
+                                  {player.opponentAbbr} OUT since then:
+                                </span>{" "}
+                                {h2hDiff.oppOutFromThen.join(", ")}
+                              </p>
+                            ) : null}
+                            {h2hDiff.oppNewTonight.length > 0 ? (
+                              <p>
+                                <span className="text-[#06b6d4]">
+                                  {player.opponentAbbr} NEW/BACK:
+                                </span>{" "}
+                                {h2hDiff.oppNewTonight.join(", ")}
+                              </p>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                     ) : null}
                   </div>
                 ) : null}
 
-                {player.gameStakes ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#eab308]">
-                      <strong>Stakes:</strong> {player.gameStakes} (more starter
-                      min, {direction === "over" ? "helps Over" : "hurts Under"})
+                {/* Section 2: Minutes & Game Context */}
+                {hasMinutesSection ? (
+                  <div className="space-y-1.5 p-2.5">
+                    <span className="block text-[9px] uppercase tracking-wider text-muted">
+                      Minutes &amp; Game Context
                     </span>
-                    {(player.projMin ?? player.avgMin) >= 28 ? (
-                      <span className="shrink-0 font-semibold text-muted">
-                        {direction === "over" ? "+1.5 score" : "-1 score"}
-                      </span>
+
+                    {player.projMin !== undefined ? (
+                      <div className="text-muted">
+                        <strong className="text-text">Projected Min:</strong>{" "}
+                        {player.projMin}m (vs {player.avgMin}m L5)
+                        {player.projMinNote ? ` · ${player.projMinNote}` : ""}
+                      </div>
+                    ) : null}
+
+                    {player.gameStakes ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#eab308]">
+                          <strong>Stakes:</strong> {player.gameStakes} (more
+                          starter min,{" "}
+                          {direction === "over" ? "helps Over" : "hurts Under"})
+                        </span>
+                        {(player.projMin ?? player.avgMin) >= 28 ? (
+                          <span className="shrink-0 font-semibold text-muted">
+                            {direction === "over" ? "+1.5 score" : "-1 score"}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {player.minutesRestriction ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#f97316]">
+                          <strong>Minutes cap:</strong>{" "}
+                          {player.minutesRestriction}
+                        </span>
+                        <span className="shrink-0 font-semibold text-muted">
+                          {direction === "over" ? "-5 score" : "+3 score"}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {isBlowout ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#f97316]">
+                          <strong>Blowout risk:</strong> {player.spreadAbs}-pt
+                          spread (4Q bench risk)
+                        </span>
+                        <span className="shrink-0 font-semibold text-muted">
+                          {direction === "over" ? "-4 score" : "+2.5 score"}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {player.isB2B ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#eab308]">
+                          <strong>Back-to-Back:</strong> 0 days rest (played
+                          yesterday)
+                        </span>
+                        <span className="shrink-0 font-semibold text-muted">
+                          {direction === "over" ? "-2.5 score" : "+1.5 score"}
+                        </span>
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
 
-                {player.recentTrade ? (
-                  <div className="text-[#a855f7]">
-                    <strong>Recent Trade:</strong> Joined {player.teamAbbr} from{" "}
-                    {player.recentTrade.prevTeamAbbr} (
-                    {player.recentTrade.gamesWithNewTeam === 0
-                      ? "team debut"
-                      : `${player.recentTrade.gamesWithNewTeam}G with team`}
-                    )
-                    {player.projMin !== undefined
-                      ? ` · Proj ${player.projMin}m`
-                      : ""}
-                  </div>
-                ) : null}
+                {/* Section 3: Roster, Trades & Injuries */}
+                {hasRosterSection ? (
+                  <div className="space-y-1.5 p-2.5">
+                    <span className="block text-[9px] uppercase tracking-wider text-muted">
+                      Roster &amp; Injuries
+                    </span>
 
-                {hasTeamAdd ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#a855f7]">
-                      <strong>Teammate added:</strong>{" "}
-                      {player.teammatesTradedIn!
-                        .map(
-                          (t) =>
-                            `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
+                    {player.recentTrade ? (
+                      <div className="text-[#a855f7]">
+                        <strong>Recent Trade:</strong> Joined {player.teamAbbr}{" "}
+                        from {player.recentTrade.prevTeamAbbr} (
+                        {player.recentTrade.gamesWithNewTeam === 0
+                          ? "team debut"
+                          : `${player.recentTrade.gamesWithNewTeam}G with team`}
                         )
-                        .join(", ")}
-                    </span>
-                    {player.teammatesTradedIn!.some(
-                      (t) => t.projMin >= 24 && t.gamesWithNewTeam <= 3,
-                    ) ? (
-                      <span className="shrink-0 font-semibold text-muted">
-                        {direction === "over" ? "-2 score" : "+1.5 score"}
-                      </span>
+                        {player.projMin !== undefined
+                          ? ` · Proj ${player.projMin}m`
+                          : ""}
+                      </div>
                     ) : null}
-                  </div>
-                ) : null}
 
-                {hasOppAdd ? (
-                  <div className="text-[#a855f7]">
-                    <strong>Opponent added:</strong>{" "}
-                    {player.opponentTradedIn!
-                      .map(
-                        (t) =>
-                          `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
-                      )
-                      .join(", ")}
-                  </div>
-                ) : null}
-                {prop.matchup ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-muted">
-                      <strong className="text-text">Matchup:</strong>{" "}
-                      {prop.matchup.dvpRank && prop.matchup.position
-                        ? `${prop.matchup.opponentAbbr} #${prop.matchup.dvpRank} vs ${prop.matchup.position} (${prop.matchup.dvpAllowedPer36}/36m) · #${prop.matchup.overallRank} Tm (${prop.matchup.overallAllowed}/G)`
-                        : `${prop.matchup.opponentAbbr} #${prop.matchup.overallRank} overall (${prop.matchup.overallAllowed}/G allowed)`}
-                    </span>
-                    <span
-                      className={`shrink-0 font-semibold ${
-                        prop.matchup.scoreDelta > 0
-                          ? "text-[#22c55e]"
-                          : prop.matchup.scoreDelta < 0
-                            ? "text-[#ef4444]"
-                            : "text-muted"
-                      }`}
-                    >
-                      {prop.matchup.scoreDelta !== 0
-                        ? `${fmtDelta(prop.matchup.scoreDelta)} score`
-                        : "Neutral"}
-                    </span>
-                  </div>
-                ) : null}
+                    {hasTeamAdd ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#a855f7]">
+                          <strong>Teammate added:</strong>{" "}
+                          {player.teammatesTradedIn!
+                            .map(
+                              (t) =>
+                                `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
+                            )
+                            .join(", ")}
+                        </span>
+                        {player.teammatesTradedIn!.some(
+                          (t) => t.projMin >= 24 && t.gamesWithNewTeam <= 3,
+                        ) ? (
+                          <span className="shrink-0 font-semibold text-muted">
+                            {direction === "over" ? "-2 score" : "+1.5 score"}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
 
-                {player.minutesRestriction ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#f97316]">
-                      <strong>Minutes:</strong> {player.minutesRestriction}
-                    </span>
-                    <span className="shrink-0 font-semibold text-muted">
-                      {direction === "over" ? "-5 score" : "+3 score"}
-                    </span>
-                  </div>
-                ) : null}
+                    {hasOppAdd ? (
+                      <div className="text-[#a855f7]">
+                        <strong>Opponent added:</strong>{" "}
+                        {player.opponentTradedIn!
+                          .map(
+                            (t) =>
+                              `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
+                          )
+                          .join(", ")}
+                      </div>
+                    ) : null}
 
-                {isBlowout ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#f97316]">
-                      <strong>Blowout risk:</strong> {player.spreadAbs}-pt
-                      spread (4Q bench risk)
-                    </span>
-                    <span className="shrink-0 font-semibold text-muted">
-                      {direction === "over" ? "-4 score" : "+2.5 score"}
-                    </span>
-                  </div>
-                ) : null}
+                    {player.returningDaysOff !== undefined ? (
+                      <div className="text-[#06b6d4]">
+                        <strong>Returning:</strong> First game back after{" "}
+                        {player.returningDaysOff} days off
+                      </div>
+                    ) : null}
 
-                {player.isB2B ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#eab308]">
-                      <strong>Back-to-Back:</strong> 0 days rest (played
-                      yesterday)
-                    </span>
-                    <span className="shrink-0 font-semibold text-muted">
-                      {direction === "over" ? "-2.5 score" : "+1.5 score"}
-                    </span>
-                  </div>
-                ) : null}
+                    {hasTeamRet ? (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[#06b6d4]">
+                          <strong>Teammate returning:</strong>{" "}
+                          {player.teammatesReturning!
+                            .map((r) => `${r.name} (${r.daysOff}d)`)
+                            .join(", ")}
+                        </span>
+                        <span className="shrink-0 font-semibold text-muted">
+                          {direction === "over" ? "-3 score" : "+2 score"}
+                        </span>
+                      </div>
+                    ) : null}
 
-                {player.returningDaysOff !== undefined ? (
-                  <div className="text-[#06b6d4]">
-                    <strong>Returning:</strong> First game back after{" "}
-                    {player.returningDaysOff} days off
-                  </div>
-                ) : null}
+                    {hasOppRet ? (
+                      <div className="text-[#eab308]">
+                        <strong>Opponent returning:</strong>{" "}
+                        {player.opponentReturning!
+                          .map((r) => `${r.name} (${r.daysOff}d)`)
+                          .join(", ")}
+                      </div>
+                    ) : null}
 
-                {hasTeamRet ? (
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#06b6d4]">
-                      <strong>Teammate returning:</strong>{" "}
-                      {player.teammatesReturning!
-                        .map((r) => `${r.name} (${r.daysOff}d)`)
-                        .join(", ")}
-                    </span>
-                    <span className="shrink-0 font-semibold text-muted">
-                      {direction === "over" ? "-3 score" : "+2 score"}
-                    </span>
-                  </div>
-                ) : null}
+                    {hasOut ? (
+                      <div className="text-muted">
+                        <strong className="text-text">Teammates OUT:</strong>{" "}
+                        {player.teammatesOut!.join(", ")}
+                      </div>
+                    ) : null}
 
-                {hasOppRet ? (
-                  <div className="text-[#eab308]">
-                    <strong>Opponent returning:</strong>{" "}
-                    {player.opponentReturning!
-                      .map((r) => `${r.name} (${r.daysOff}d)`)
-                      .join(", ")}
-                  </div>
-                ) : null}
-
-                {hasOut ? (
-                  <div className="text-muted">
-                    <strong className="text-text">Teammates OUT:</strong>{" "}
-                    {player.teammatesOut!.join(", ")}
-                  </div>
-                ) : null}
-
-                {player.injuryNote ? (
-                  <div className="border-t border-border pt-1.5 font-sans text-[11px] leading-snug text-muted">
-                    <strong className="font-mono text-[#eab308]">Note:</strong>{" "}
-                    {player.injuryNote}
+                    {player.injuryNote ? (
+                      <div className="border-t border-border pt-1.5 font-sans text-[11px] leading-snug text-muted">
+                        <strong className="font-mono text-[#eab308]">
+                          Note:
+                        </strong>{" "}
+                        {player.injuryNote}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
