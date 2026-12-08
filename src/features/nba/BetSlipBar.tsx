@@ -195,32 +195,67 @@ export function BetSlipBar({
                     );
                   })}
                 </div>
+
+                {/* Mobile quick actions inside expanded drawer */}
+                <div className="grid grid-cols-2 gap-2 pt-1 sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTrackSlip(projectedSlipOdds);
+                      setCopiedMsg("Saved to Tracked");
+                      window.setTimeout(() => setCopiedMsg(null), 2200);
+                    }}
+                    className="flex h-9 cursor-pointer items-center justify-center gap-1.5 border border-accent bg-surface font-mono text-xs font-semibold text-accent"
+                  >
+                    <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Track Slip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copySlipToClipboard()}
+                    className="flex h-9 cursor-pointer items-center justify-center gap-1.5 border border-border bg-surface font-mono text-xs text-text"
+                  >
+                    {copiedMsg ? (
+                      <Check
+                        className="h-3.5 w-3.5 text-[#22c55e]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    Copy Slip
+                  </button>
+                </div>
               </div>
             </motion.div>
           ) : null}
         </AnimatePresence>
 
-        {/* Bottom docked bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        {/* Bottom docked bar (always 1 clean row on mobile) */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:gap-3 sm:px-6 sm:py-3">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left sm:gap-3"
           >
-            <span className="inline-flex shrink-0 items-center gap-1.5 bg-accent px-2.5 py-1 font-mono text-xs font-semibold text-accent-text">
-              {legs.length} {legs.length === 1 ? "Leg" : "Legs"}
+            <span className="inline-flex shrink-0 items-center gap-1 bg-accent px-2 py-1 font-mono text-xs font-semibold text-accent-text sm:px-2.5">
+              {legs.length}
+              <span className="hidden sm:inline">
+                {legs.length === 1 ? "Leg" : "Legs"}
+              </span>
               {projectedSlipOdds !== null
                 ? ` · ${isBookParlayOdds ? "" : "~"}${formatAmericanOdds(projectedSlipOdds)}`
                 : ""}
             </span>
-            <div className="min-w-0">
+
+            <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-text">
                 {copiedMsg ?? previewSummary}
                 {!copiedMsg && legs.length > 3
-                  ? ` +${legs.length - 3} more`
+                  ? ` +${legs.length - 3}`
                   : ""}
               </p>
-              <p className="font-mono text-[10px] text-muted">
+              <p className="hidden font-mono text-[10px] text-muted sm:block">
                 {anyGameStarted
                   ? "Game started — sportsbook links locked"
                   : fdResult?.hasStateOnlyLeg
@@ -230,6 +265,7 @@ export function BetSlipBar({
                       : "Tap to view or edit slip"}
               </p>
             </div>
+
             {expanded ? (
               <ChevronDown
                 className="h-4 w-4 shrink-0 text-muted"
@@ -243,24 +279,27 @@ export function BetSlipBar({
             )}
           </button>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Compact icon-only Track on mobile, full button on desktop */}
             <button
               type="button"
+              aria-label="Track slip"
+              title="Track slip"
               onClick={() => {
                 onTrackSlip(projectedSlipOdds);
-                setCopiedMsg("Slip saved to Tracked");
+                setCopiedMsg("Saved to Tracked");
                 window.setTimeout(() => setCopiedMsg(null), 2200);
               }}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-accent bg-bg px-3 py-1.5 font-mono text-xs font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-text"
+              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border border-accent bg-bg font-mono text-xs font-semibold text-accent transition-colors hover:bg-accent hover:text-accent-text sm:w-auto sm:gap-1.5 sm:px-3"
             >
-              <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              Track
+              <BookmarkPlus className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Track</span>
             </button>
 
             <button
               type="button"
               onClick={() => void copySlipToClipboard()}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 border border-border bg-bg px-3 py-1.5 font-mono text-xs text-text transition-colors hover:border-text"
+              className="hidden h-9 cursor-pointer items-center gap-1.5 border border-border bg-bg px-3 font-mono text-xs text-text transition-colors hover:border-text sm:inline-flex"
             >
               {copiedMsg ? (
                 <Check className="h-3.5 w-3.5 text-[#22c55e]" aria-hidden="true" />
@@ -270,24 +309,26 @@ export function BetSlipBar({
               Copy
             </button>
 
-            {/* Real <a href> links for DraftKings & FanDuel (no window.open after await; iOS Safari friendly) */}
+            {/* Real <a href> links for DraftKings & FanDuel (compact DK/FD on mobile, full on desktop) */}
             {dkUrl ? (
               anyGameStarted ? (
                 <span
                   aria-disabled="true"
                   title="A game in your slip has already started"
-                  className="inline-flex min-h-[38px] cursor-not-allowed items-center gap-1.5 border border-border bg-bg px-3.5 py-1.5 font-mono text-xs font-semibold text-muted"
+                  className="inline-flex h-9 cursor-not-allowed items-center gap-1 border border-border bg-bg px-2.5 font-mono text-xs font-semibold text-muted sm:px-3.5"
                 >
-                  Open in DraftKings
+                  <span className="sm:hidden">DK</span>
+                  <span className="hidden sm:inline">Open in DraftKings</span>
                 </span>
               ) : (
                 <a
                   href={dkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#53d337] bg-[#53d337] px-3.5 py-1.5 font-mono text-xs font-semibold text-bg transition-opacity hover:opacity-90"
+                  className="inline-flex h-9 items-center gap-1 border border-[#53d337] bg-[#53d337] px-2.5 font-mono text-xs font-semibold text-bg transition-opacity hover:opacity-90 sm:gap-1.5 sm:px-3.5"
                 >
-                  Open in DraftKings
+                  <span className="sm:hidden">DK</span>
+                  <span className="hidden sm:inline">Open in DraftKings</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               )
@@ -298,18 +339,20 @@ export function BetSlipBar({
                 <span
                   aria-disabled="true"
                   title="A game in your slip has already started"
-                  className="inline-flex min-h-[38px] cursor-not-allowed items-center gap-1.5 border border-border bg-bg px-3.5 py-1.5 font-mono text-xs font-semibold text-muted"
+                  className="inline-flex h-9 cursor-not-allowed items-center gap-1 border border-border bg-bg px-2.5 font-mono text-xs font-semibold text-muted sm:px-3.5"
                 >
-                  Open in FanDuel
+                  <span className="sm:hidden">FD</span>
+                  <span className="hidden sm:inline">Open in FanDuel</span>
                 </span>
               ) : (
                 <a
                   href={fdResult.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#1493ff] bg-[#1493ff] px-3.5 py-1.5 font-mono text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                  className="inline-flex h-9 items-center gap-1 border border-[#1493ff] bg-[#1493ff] px-2.5 font-mono text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:gap-1.5 sm:px-3.5"
                 >
-                  Open in FanDuel
+                  <span className="sm:hidden">FD</span>
+                  <span className="hidden sm:inline">Open in FanDuel</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               )
