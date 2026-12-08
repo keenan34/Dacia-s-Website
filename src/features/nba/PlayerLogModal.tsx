@@ -1,19 +1,132 @@
+import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { getStatValue } from "./streakEngine";
-import type { EvaluatedProp } from "./types";
+import type {
+  EvaluatedProp,
+  H2hRotationPlayer,
+  NbaH2hResponse,
+  NbaPlayerSlateData,
+} from "./types";
 
 interface PlayerLogModalProps {
   prop: EvaluatedProp;
+  slatePlayers?: NbaPlayerSlateData[];
   onClose: () => void;
 }
 
 type LogSplit = "all" | "venue" | "h2h";
 
-export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
+interface H2hLineupDiff {
+  sameCore: boolean;
+  teamOutFromThen: string[];
+  teamNewTonight: string[];
+  oppOutFromThen: string[];
+  oppNewTonight: string[];
+}
+
+async function fetchH2hLineups(gameIds: string[]): Promise<NbaH2hResponse> {
+  const res = await fetch(
+    `/api/nba/h2h?gameIds=${encodeURIComponent(gameIds.join(","))}`,
+  );
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading H2H lineups`);
+  }
+  return (await res.json()) as NbaH2hResponse;
+}
+
+function lastName(full: string): string {
+  const parts = full.trim().split(/\s+/);
+  return parts.length >= 2 ? parts[parts.length - 1] : full;
+}
+
+function compareTeamLineup(
+  priorRotation: H2hRotationPlayer[] | undefined,
+  tonightActive: NbaPlayerSlateData[],
+): { outFromThen: string[]; newTonight: string[] } {
+  if (!priorRotation || priorRotation.length === 0) {
+    return { outFromThen: [], newTonight: [] };
+  }
+  const tonightIds = new Set(tonightActive.map((p) => p.id));
+  const priorIds = new Set(priorRotation.map((p) => p.id));
+
+  // Core players (18+ min) from that prior H2H game who are NOT active tonight
+  const outFromThen = priorRotation
+    .filter((p) => p.min >= 18 && !tonightIds.has(p.id))
+    .slice(0, 4)
+    .map((p) => `${lastName(p.name)} (${p.min}m)`);
+
+  // Core players active tonight (18+ proj/avg min) who didn't play 15+ min in that prior H2H game
+  const newTonight = tonightActive
+    .filter((p) => (p.projMin ?? p.avgMin) >= 18 && !priorIds.has(p.id))
+    .sort((a, b) => (b.projMin ?? b.avgMin) - (a.projMin ?? a.avgMin))
+    .slice(0, 4)
+    .map((p) => lastName(p.name));
+
+  return { outFromThen, newTonight };
+}
+
+export function PlayerLogModal({
+  prop,
+  slatePlayers = [],
+  onClose,
+}: PlayerLogModalProps) {
   const { player, stat, line, direction } = prop;
   const [split, setSplit] = useState<LogSplit>("all");
+
+  const h2hGameIds = useMemo(
+    () => (player.h2hLogs ?? []).map((g) => g.gameId).filter(Boolean),
+    [player.h2hLogs],
+  );
+
+  const { data: h2hData, isLoading: h2hLoading } = useQuery({
+    queryKey: ["nba", "h2h", h2hGameIds.join(",")],
+    queryFn: () => fetchH2hLineups(h2hGameIds),
+    enabled: split === "h2h" && h2hGameIds.length > 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+
+  const h2hDiffByGameId = useMemo(() => {
+    const map = new Map<string, H2hLineupDiff>();
+    if (!h2hData?.games || slatePlayers.length === 0) return map;
+
+    const teamKey = player.teamAbbr.toUpperCase();
+    const oppKey = player.opponentAbbr.toUpperCase();
+    const tonightTeam = slatePlayers.filter(
+      (p) => p.teamAbbr.toUpperCase() === teamKey,
+    );
+    const tonightOpp = slatePlayers.filter(
+      (p) => p.teamAbbr.toUpperCase() === oppKey,
+    );
+
+    for (const gameId of h2hGameIds) {
+      const gameRotations = h2hData.games[gameId];
+      if (!gameRotations) continue;
+      const teamCmp = compareTeamLineup(gameRotations[teamKey], tonightTeam);
+      const oppCmp = compareTeamLineup(gameRotations[oppKey], tonightOpp);
+      if (
+        !gameRotations[teamKey]?.length &&
+        !gameRotations[oppKey]?.length
+      ) {
+        continue;
+      }
+      const sameCore =
+        teamCmp.outFromThen.length === 0 &&
+        teamCmp.newTonight.length === 0 &&
+        oppCmp.outFromThen.length === 0 &&
+        oppCmp.newTonight.length === 0;
+      map.set(gameId, {
+        sameCore,
+        teamOutFromThen: teamCmp.outFromThen,
+        teamNewTonight: teamCmp.newTonight,
+        oppOutFromThen: oppCmp.outFromThen,
+        oppNewTonight: oppCmp.newTonight,
+      });
+    }
+    return map;
+  }, [h2hData, h2hGameIds, player.opponentAbbr, player.teamAbbr, slatePlayers]);
 
   const visibleLogs = useMemo(() => {
     if (split === "venue") {
@@ -117,7 +230,33 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                 <span className="font-mono text-accent">
                   {direction.toUpperCase()} {line.toFixed(1)} {stat}
                 </span>
+                {player.projMin !== undefined ? (
+                  <>
+                    <span>·</span>
+                    <span className="font-mono text-text">
+                      Proj {player.projMin}m
+                    </span>
+                  </>
+                ) : null}
               </div>
+              {player.gameStakes || player.recentTrade ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 font-mono text-[10px]">
+                  {player.gameStakes ? (
+                    <span className="border border-[#eab308] bg-bg px-1.5 py-0.5 font-semibold text-[#eab308]">
+                      {player.gameStakes}
+                    </span>
+                  ) : null}
+                  {player.recentTrade ? (
+                    <span className="border border-[#a855f7] bg-bg px-1.5 py-0.5 font-semibold text-[#a855f7]">
+                      Traded from {player.recentTrade.prevTeamAbbr} (
+                      {player.recentTrade.gamesWithNewTeam === 0
+                        ? "debut"
+                        : `${player.recentTrade.gamesWithNewTeam}G w/ ${player.teamAbbr}`}
+                      )
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -285,6 +424,7 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
           {visibleLogs.map((g) => {
             const val = getStatValue(g, stat);
             const hit = direction === "over" ? val > line : val < line;
+            const diff = split === "h2h" ? h2hDiffByGameId.get(g.gameId) : undefined;
             return (
               <div
                 key={g.gameId}
@@ -348,6 +488,65 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                     </div>
                   ))}
                 </div>
+                {split === "h2h" ? (
+                  <div className="space-y-1 border-t border-border pt-2 font-mono text-[10px]">
+                    {h2hLoading ? (
+                      <span className="text-muted">
+                        Comparing lineups vs tonight...
+                      </span>
+                    ) : diff ? (
+                      <>
+                        <span
+                          className={`inline-block border px-1.5 py-0.5 font-semibold ${
+                            diff.sameCore
+                              ? "border-[#22c55e] text-[#22c55e]"
+                              : "border-[#eab308] text-[#eab308]"
+                          }`}
+                        >
+                          {diff.sameCore
+                            ? "Same core lineup as tonight"
+                            : "Different lineup vs tonight"}
+                        </span>
+                        {!diff.sameCore ? (
+                          <div className="space-y-0.5 text-muted">
+                            {diff.teamOutFromThen.length > 0 ? (
+                              <p>
+                                <span className="text-[#ef4444]">
+                                  {player.teamAbbr} OUT since then:
+                                </span>{" "}
+                                {diff.teamOutFromThen.join(", ")}
+                              </p>
+                            ) : null}
+                            {diff.teamNewTonight.length > 0 ? (
+                              <p>
+                                <span className="text-[#06b6d4]">
+                                  {player.teamAbbr} NEW/BACK tonight:
+                                </span>{" "}
+                                {diff.teamNewTonight.join(", ")}
+                              </p>
+                            ) : null}
+                            {diff.oppOutFromThen.length > 0 ? (
+                              <p>
+                                <span className="text-[#ef4444]">
+                                  {player.opponentAbbr} OUT since then:
+                                </span>{" "}
+                                {diff.oppOutFromThen.join(", ")}
+                              </p>
+                            ) : null}
+                            {diff.oppNewTonight.length > 0 ? (
+                              <p>
+                                <span className="text-[#06b6d4]">
+                                  {player.opponentAbbr} NEW/BACK tonight:
+                                </span>{" "}
+                                {diff.oppNewTonight.join(", ")}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -466,6 +665,8 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
               {visibleLogs.map((g) => {
                 const val = getStatValue(g, stat);
                 const hit = direction === "over" ? val > line : val < line;
+                const diff =
+                  split === "h2h" ? h2hDiffByGameId.get(g.gameId) : undefined;
                 const cellClass = (col: typeof stat) =>
                   col === stat
                     ? hit
@@ -474,65 +675,124 @@ export function PlayerLogModal({ prop, onClose }: PlayerLogModalProps) {
                     : "text-text";
 
                 return (
-                  <tr
-                    key={g.gameId}
-                    className="border-b border-border last:border-b-0 hover:bg-surface"
-                  >
-                    <td className="px-3 py-2.5 text-muted">{g.date}</td>
-                    <td className="px-3 py-2.5 text-text">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="text-muted">
-                          {g.isHome ? "vs" : "@"}
+                  <Fragment key={g.gameId}>
+                    <tr className="border-b border-border last:border-b-0 hover:bg-surface">
+                      <td className="px-3 py-2.5 text-muted">{g.date}</td>
+                      <td className="px-3 py-2.5 text-text">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-muted">
+                            {g.isHome ? "vs" : "@"}
+                          </span>
+                          <img
+                            src={g.opponentLogo}
+                            alt={g.opponent}
+                            className="h-4 w-4 object-contain"
+                          />
+                          <span>{g.opponent}</span>
                         </span>
-                        <img
-                          src={g.opponentLogo}
-                          alt={g.opponent}
-                          className="h-4 w-4 object-contain"
-                        />
-                        <span>{g.opponent}</span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 tabular-nums text-muted">
-                      {g.min}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("PTS")}`}>
-                      {g.pts}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("REB")}`}>
-                      {g.reb}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("AST")}`}>
-                      {g.ast}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("3PM")}`}>
-                      {g.tpm}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("PRA")}`}>
-                      {g.pra}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("STL")}`}>
-                      {g.stl ?? 0}
-                    </td>
-                    <td className={`px-3 py-2.5 tabular-nums ${cellClass("BLK")}`}>
-                      {g.blk ?? 0}
-                    </td>
-                    <td
-                      className={`px-3 py-2.5 tabular-nums ${cellClass("STL+BLK")}`}
-                    >
-                      {g.stocks ?? (g.stl ?? 0) + (g.blk ?? 0)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <span
-                        className={`inline-block px-1.5 py-0.5 text-[10px] font-semibold ${
-                          hit
-                            ? "bg-[#22c55e] text-bg"
-                            : "bg-[#ef4444] text-white"
-                        }`}
+                      </td>
+                      <td className="px-3 py-2.5 tabular-nums text-muted">
+                        {g.min}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("PTS")}`}>
+                        {g.pts}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("REB")}`}>
+                        {g.reb}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("AST")}`}>
+                        {g.ast}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("3PM")}`}>
+                        {g.tpm}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("PRA")}`}>
+                        {g.pra}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("STL")}`}>
+                        {g.stl ?? 0}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${cellClass("BLK")}`}>
+                        {g.blk ?? 0}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 tabular-nums ${cellClass("STL+BLK")}`}
                       >
-                        {hit ? "HIT" : "MISS"}
-                      </span>
-                    </td>
-                  </tr>
+                        {g.stocks ?? (g.stl ?? 0) + (g.blk ?? 0)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 text-[10px] font-semibold ${
+                            hit
+                              ? "bg-[#22c55e] text-bg"
+                              : "bg-[#ef4444] text-white"
+                          }`}
+                        >
+                          {hit ? "HIT" : "MISS"}
+                        </span>
+                      </td>
+                    </tr>
+                    {split === "h2h" ? (
+                      <tr className="border-b border-border bg-surface last:border-b-0">
+                        <td
+                          colSpan={12}
+                          className="px-3 py-2 font-mono text-[11px]"
+                        >
+                          {h2hLoading ? (
+                            <span className="text-muted">
+                              Comparing prior H2H lineups vs tonight...
+                            </span>
+                          ) : diff ? (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span
+                                className={`border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  diff.sameCore
+                                    ? "border-[#22c55e] text-[#22c55e]"
+                                    : "border-[#eab308] text-[#eab308]"
+                                }`}
+                              >
+                                {diff.sameCore
+                                  ? "Same core lineup"
+                                  : "Different lineup"}
+                              </span>
+                              {diff.teamOutFromThen.length > 0 ? (
+                                <span className="text-muted">
+                                  <strong className="text-[#ef4444]">
+                                    {player.teamAbbr} OUT since then:
+                                  </strong>{" "}
+                                  {diff.teamOutFromThen.join(", ")}
+                                </span>
+                              ) : null}
+                              {diff.teamNewTonight.length > 0 ? (
+                                <span className="text-muted">
+                                  <strong className="text-[#06b6d4]">
+                                    {player.teamAbbr} NEW/BACK:
+                                  </strong>{" "}
+                                  {diff.teamNewTonight.join(", ")}
+                                </span>
+                              ) : null}
+                              {diff.oppOutFromThen.length > 0 ? (
+                                <span className="text-muted">
+                                  <strong className="text-[#ef4444]">
+                                    {player.opponentAbbr} OUT since then:
+                                  </strong>{" "}
+                                  {diff.oppOutFromThen.join(", ")}
+                                </span>
+                              ) : null}
+                              {diff.oppNewTonight.length > 0 ? (
+                                <span className="text-muted">
+                                  <strong className="text-[#06b6d4]">
+                                    {player.opponentAbbr} NEW/BACK:
+                                  </strong>{" "}
+                                  {diff.oppNewTonight.join(", ")}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
                 );
               })}
             </tbody>

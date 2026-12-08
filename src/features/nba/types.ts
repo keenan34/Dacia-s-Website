@@ -94,6 +94,28 @@ export interface ReturningPlayerInfo {
   daysOff: number;
 }
 
+export interface RecentTradeInfo {
+  prevTeamAbbr: string;
+  gamesWithNewTeam: number;
+}
+
+export interface TradedInPlayerInfo {
+  name: string;
+  prevTeamAbbr: string;
+  gamesWithNewTeam: number;
+  projMin: number;
+}
+
+export interface H2hRotationPlayer {
+  id: string;
+  name: string;
+  min: number;
+}
+
+export interface NbaH2hResponse {
+  games: Record<string, Record<string, H2hRotationPlayer[]>>;
+}
+
 export interface InjuryNote {
   name: string;
   status: string;
@@ -108,6 +130,7 @@ export interface NbaGameSummary {
   state: "pre" | "in" | "post";
   home: NbaTeamInfo;
   away: NbaTeamInfo;
+  gameStakes?: string;
   overUnder?: number;
   spreadDetails?: string;
   spreadAbs?: number;
@@ -119,6 +142,8 @@ export interface NbaGameSummary {
   awayQuestionable?: string[];
   homeReturning?: ReturningPlayerInfo[];
   awayReturning?: ReturningPlayerInfo[];
+  homeTradedIn?: TradedInPlayerInfo[];
+  awayTradedIn?: TradedInPlayerInfo[];
   homeInjuryNotes?: InjuryNote[];
   awayInjuryNotes?: InjuryNote[];
 }
@@ -153,6 +178,12 @@ export interface NbaPlayerSlateData {
   injuryStatus: string | null;
   injuryNote?: string;
   avgMin: number;
+  projMin?: number;
+  projMinNote?: string;
+  gameStakes?: string;
+  recentTrade?: RecentTradeInfo;
+  teammatesTradedIn?: TradedInPlayerInfo[];
+  opponentTradedIn?: TradedInPlayerInfo[];
   logs: PlayerGameLog[]; // newest first (up to 10 pre-game logs)
   h2hLogs?: PlayerGameLog[]; // season games vs tonight's opponent
   isB2B?: boolean;

@@ -250,6 +250,20 @@ export function evaluateProp(input: {
         ? -3
         : 2
       : 0;
+  const stakesDelta =
+    player.gameStakes && (player.projMin ?? player.avgMin) >= 28
+      ? direction === "over"
+        ? 1.5
+        : -1
+      : 0;
+  const majorTradeIn = (player.teammatesTradedIn ?? []).some(
+    (t) => t.projMin >= 24 && t.gamesWithNewTeam <= 3,
+  );
+  const teamTradeDelta = majorTradeIn
+    ? direction === "over"
+      ? -2
+      : 1.5
+    : 0;
 
   // Composite Hot Score (0..100+): L5/L10 hit rate, active streak, margin, matchup, and context nudges
   const normalizedMargin = Math.max(-5, Math.min(8, avgMarginL5)) * 1.6;
@@ -264,7 +278,9 @@ export function evaluateProp(input: {
       minCapDelta +
       blowoutDelta +
       b2bDelta +
-      teamRetDelta
+      teamRetDelta +
+      stakesDelta +
+      teamTradeDelta
     ).toFixed(1),
   );
 

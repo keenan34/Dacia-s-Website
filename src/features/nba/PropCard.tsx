@@ -159,6 +159,20 @@ export function PropCard({
               <span className="font-mono text-[11px] text-muted">
                 · {player.avgMin}m L5
               </span>
+              {player.projMin !== undefined ? (
+                <span
+                  title={player.projMinNote ?? "Projected minutes for tonight"}
+                  className={`font-mono text-[11px] font-semibold ${
+                    player.projMin - player.avgMin >= 1.5
+                      ? "text-[#22c55e]"
+                      : player.projMin - player.avgMin <= -1.5
+                        ? "text-[#f97316]"
+                        : "text-text"
+                  }`}
+                >
+                  · Proj {player.projMin}m
+                </span>
+              ) : null}
             </div>
           </div>
         </button>
@@ -184,9 +198,22 @@ export function PropCard({
           typeof player.spreadAbs === "number" && player.spreadAbs >= 11;
         const hasTeamRet = (player.teammatesReturning?.length ?? 0) > 0;
         const hasOppRet = (player.opponentReturning?.length ?? 0) > 0;
+        const hasTeamAdd = (player.teammatesTradedIn?.length ?? 0) > 0;
+        const hasOppAdd = (player.opponentTradedIn?.length ?? 0) > 0;
         const hasOut = (player.teammatesOut?.length ?? 0) > 0;
+        const stakesShort = player.gameStakes
+          ? /cup/i.test(player.gameStakes)
+            ? "NBA CUP"
+            : /play-in/i.test(player.gameStakes)
+              ? "PLAY-IN"
+              : "PLAYOFFS"
+          : null;
         const hasAnyBadge =
           Boolean(prop.matchup) ||
+          Boolean(stakesShort) ||
+          Boolean(player.recentTrade) ||
+          hasTeamAdd ||
+          hasOppAdd ||
           Boolean(player.isB2B) ||
           isBlowout ||
           player.returningDaysOff !== undefined ||
@@ -222,6 +249,30 @@ export function PropCard({
                     }`}
                   >
                     {prop.matchup.headline}
+                  </span>
+                ) : null}
+
+                {stakesShort ? (
+                  <span className="inline-flex items-center border border-[#eab308] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
+                    {stakesShort}
+                  </span>
+                ) : null}
+
+                {player.recentTrade ? (
+                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#a855f7]">
+                    NEW TEAM ({player.recentTrade.prevTeamAbbr})
+                  </span>
+                ) : null}
+
+                {hasTeamAdd ? (
+                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
+                    TEAM ADD
+                  </span>
+                ) : null}
+
+                {hasOppAdd ? (
+                  <span className="inline-flex items-center border border-[#a855f7] bg-surface px-1.5 py-0.5 font-mono text-[10px] text-[#a855f7]">
+                    OPP ADD
                   </span>
                 ) : null}
 
@@ -289,6 +340,76 @@ export function PropCard({
 
             {nudgesOpen ? (
               <div className="space-y-1.5 border border-border-strong bg-bg p-2.5 font-mono text-[11px]">
+                {player.projMin !== undefined ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-muted">
+                      <strong className="text-text">Projected Min:</strong>{" "}
+                      {player.projMin}m (vs {player.avgMin}m L5)
+                      {player.projMinNote ? ` · ${player.projMinNote}` : ""}
+                    </span>
+                  </div>
+                ) : null}
+
+                {player.gameStakes ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#eab308]">
+                      <strong>Stakes:</strong> {player.gameStakes} (tighter
+                      starter rotation)
+                    </span>
+                    {(player.projMin ?? player.avgMin) >= 28 ? (
+                      <span className="shrink-0 font-semibold text-muted">
+                        {direction === "over" ? "+1.5 score" : "-1 score"}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {player.recentTrade ? (
+                  <div className="text-[#a855f7]">
+                    <strong>Recent Trade:</strong> Joined {player.teamAbbr} from{" "}
+                    {player.recentTrade.prevTeamAbbr} (
+                    {player.recentTrade.gamesWithNewTeam === 0
+                      ? "team debut"
+                      : `${player.recentTrade.gamesWithNewTeam}G with team`}
+                    )
+                    {player.projMin !== undefined
+                      ? ` · Proj ${player.projMin}m`
+                      : ""}
+                  </div>
+                ) : null}
+
+                {hasTeamAdd ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[#a855f7]">
+                      <strong>Teammate added:</strong>{" "}
+                      {player.teammatesTradedIn!
+                        .map(
+                          (t) =>
+                            `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
+                        )
+                        .join(", ")}
+                    </span>
+                    {player.teammatesTradedIn!.some(
+                      (t) => t.projMin >= 24 && t.gamesWithNewTeam <= 3,
+                    ) ? (
+                      <span className="shrink-0 font-semibold text-muted">
+                        {direction === "over" ? "-2 score" : "+1.5 score"}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {hasOppAdd ? (
+                  <div className="text-[#a855f7]">
+                    <strong>Opponent added:</strong>{" "}
+                    {player.opponentTradedIn!
+                      .map(
+                        (t) =>
+                          `${t.name} (from ${t.prevTeamAbbr}, Proj ${t.projMin}m)`,
+                      )
+                      .join(", ")}
+                  </div>
+                ) : null}
                 {prop.matchup ? (
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-muted">

@@ -747,6 +747,18 @@ export function NbaPage() {
                       />
                       {g.home.abbr}
                     </span>
+                    {g.gameStakes ? (
+                      <span
+                        title={g.gameStakes}
+                        className="border border-[#eab308] bg-bg px-1 py-0.5 font-mono text-[9px] font-semibold text-[#eab308]"
+                      >
+                        {/cup/i.test(g.gameStakes)
+                          ? "CUP"
+                          : /play-in/i.test(g.gameStakes)
+                            ? "PLAY-IN"
+                            : "PLAYOFFS"}
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-1 font-mono text-[10px] text-muted">
                     {g.statusDetail}
@@ -1092,6 +1104,11 @@ export function NbaPage() {
                   <span className="font-mono">
                     · {selectedPlayer.avgMin}m L5
                   </span>
+                  {selectedPlayer.projMin !== undefined ? (
+                    <span className="font-mono font-semibold text-text">
+                      · Proj {selectedPlayer.projMin}m
+                    </span>
+                  ) : null}
                   {selectedPlayer.injuryStatus ? (
                     <span className="font-mono text-[#eab308]">
                       · {selectedPlayer.injuryStatus}
@@ -1117,83 +1134,112 @@ export function NbaPage() {
           const activeGame = games.find((g) => g.id === activeGameIdForTab);
           if (!activeGame) return null;
           const hasAny =
+            Boolean(activeGame.gameStakes) ||
             (activeGame.awayOut?.length ?? 0) > 0 ||
             (activeGame.homeOut?.length ?? 0) > 0 ||
             (activeGame.awayQuestionable?.length ?? 0) > 0 ||
             (activeGame.homeQuestionable?.length ?? 0) > 0 ||
             (activeGame.awayReturning?.length ?? 0) > 0 ||
-            (activeGame.homeReturning?.length ?? 0) > 0;
+            (activeGame.homeReturning?.length ?? 0) > 0 ||
+            (activeGame.awayTradedIn?.length ?? 0) > 0 ||
+            (activeGame.homeTradedIn?.length ?? 0) > 0;
           if (!hasAny) return null;
 
           return (
-            <div className="grid gap-3 border border-border bg-surface p-3.5 text-xs sm:grid-cols-2">
-              {[
-                {
-                  team: activeGame.away,
-                  out: activeGame.awayOut ?? [],
-                  q: activeGame.awayQuestionable ?? [],
-                  ret: activeGame.awayReturning ?? [],
-                  notes: activeGame.awayInjuryNotes ?? [],
-                },
-                {
-                  team: activeGame.home,
-                  out: activeGame.homeOut ?? [],
-                  q: activeGame.homeQuestionable ?? [],
-                  ret: activeGame.homeReturning ?? [],
-                  notes: activeGame.homeInjuryNotes ?? [],
-                },
-              ].map((side) => (
-                <div key={side.team.id} className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
-                    <img
-                      src={side.team.logo}
-                      alt={side.team.abbr}
-                      className="h-4 w-4 object-contain"
-                    />
-                    <span>{side.team.abbr} Lineup &amp; Injury Report</span>
-                  </div>
-                  {side.ret.length > 0 ? (
-                    <p className="font-mono text-[11px] font-semibold text-[#06b6d4]">
-                      RETURNING:{" "}
-                      {side.ret
-                        .map((r) => `${r.name} (${r.daysOff}d off)`)
-                        .join(", ")}
-                    </p>
-                  ) : null}
-                  {side.out.length > 0 ? (
-                    <p className="font-mono text-[11px] text-[#ef4444]">
-                      OUT: {side.out.join(", ")}
-                    </p>
-                  ) : null}
-                  {side.q.length > 0 ? (
-                    <p className="font-mono text-[11px] text-[#eab308]">
-                      GTD/Q: {side.q.join(", ")}
-                    </p>
-                  ) : null}
-                  {side.notes.length > 0 ? (
-                    <div className="space-y-1 border-t border-border pt-1.5">
-                      {side.notes.slice(0, 4).map((n) => (
-                        <p
-                          key={`${side.team.id}-${n.name}`}
-                          className="text-[11px] leading-snug text-muted"
-                        >
-                          <span className="font-mono font-semibold text-text">
-                            {n.name} ({n.status}):
-                          </span>{" "}
-                          {n.comment}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-                  {side.ret.length === 0 &&
-                  side.out.length === 0 &&
-                  side.q.length === 0 ? (
-                    <p className="font-mono text-[11px] text-muted">
-                      No reported injuries or returns
-                    </p>
-                  ) : null}
+            <div className="space-y-3 border border-border bg-surface p-3.5 text-xs">
+              {activeGame.gameStakes ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 font-mono text-[11px]">
+                  <span className="font-semibold text-[#eab308]">
+                    {activeGame.gameStakes}
+                  </span>
+                  <span className="text-muted">
+                    High-stakes game · tighter starter rotations expected
+                  </span>
                 </div>
-              ))}
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  {
+                    team: activeGame.away,
+                    out: activeGame.awayOut ?? [],
+                    q: activeGame.awayQuestionable ?? [],
+                    ret: activeGame.awayReturning ?? [],
+                    traded: activeGame.awayTradedIn ?? [],
+                    notes: activeGame.awayInjuryNotes ?? [],
+                  },
+                  {
+                    team: activeGame.home,
+                    out: activeGame.homeOut ?? [],
+                    q: activeGame.homeQuestionable ?? [],
+                    ret: activeGame.homeReturning ?? [],
+                    traded: activeGame.homeTradedIn ?? [],
+                    notes: activeGame.homeInjuryNotes ?? [],
+                  },
+                ].map((side) => (
+                  <div key={side.team.id} className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-text">
+                      <img
+                        src={side.team.logo}
+                        alt={side.team.abbr}
+                        className="h-4 w-4 object-contain"
+                      />
+                      <span>{side.team.abbr} Lineup &amp; Injury Report</span>
+                    </div>
+                    {side.traded.length > 0 ? (
+                      <p className="font-mono text-[11px] font-semibold text-[#a855f7]">
+                        ADDED:{" "}
+                        {side.traded
+                          .map(
+                            (t) =>
+                              `${t.name} (from ${t.prevTeamAbbr} · Proj ${t.projMin}m)`,
+                          )
+                          .join(", ")}
+                      </p>
+                    ) : null}
+                    {side.ret.length > 0 ? (
+                      <p className="font-mono text-[11px] font-semibold text-[#06b6d4]">
+                        RETURNING:{" "}
+                        {side.ret
+                          .map((r) => `${r.name} (${r.daysOff}d off)`)
+                          .join(", ")}
+                      </p>
+                    ) : null}
+                    {side.out.length > 0 ? (
+                      <p className="font-mono text-[11px] text-[#ef4444]">
+                        OUT: {side.out.join(", ")}
+                      </p>
+                    ) : null}
+                    {side.q.length > 0 ? (
+                      <p className="font-mono text-[11px] text-[#eab308]">
+                        GTD/Q: {side.q.join(", ")}
+                      </p>
+                    ) : null}
+                    {side.notes.length > 0 ? (
+                      <div className="space-y-1 border-t border-border pt-1.5">
+                        {side.notes.slice(0, 4).map((n) => (
+                          <p
+                            key={`${side.team.id}-${n.name}`}
+                            className="text-[11px] leading-snug text-muted"
+                          >
+                            <span className="font-mono font-semibold text-text">
+                              {n.name} ({n.status}):
+                            </span>{" "}
+                            {n.comment}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                    {side.traded.length === 0 &&
+                    side.ret.length === 0 &&
+                    side.out.length === 0 &&
+                    side.q.length === 0 ? (
+                      <p className="font-mono text-[11px] text-muted">
+                        No reported injuries, trades, or returns
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
             </div>
           );
         })() : null}
@@ -1559,6 +1605,7 @@ export function NbaPage() {
         {inspectedProp ? (
           <PlayerLogModal
             prop={inspectedProp}
+            slatePlayers={players}
             onClose={() => setInspectedProp(null)}
           />
         ) : null}

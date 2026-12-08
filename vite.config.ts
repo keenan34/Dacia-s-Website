@@ -11,6 +11,7 @@ function localApiDevPlugin(): Plugin {
       for (const route of [
         { path: "/api/nba/slate", modPath: "/api/nba/slate.ts" },
         { path: "/api/nba/defense", modPath: "/api/nba/defense.ts" },
+        { path: "/api/nba/h2h", modPath: "/api/nba/h2h.ts" },
       ]) {
         server.middlewares.use(route.path, async (req, res) => {
           try {

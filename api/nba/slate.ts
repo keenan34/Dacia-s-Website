@@ -104,6 +104,7 @@ interface EspnGamelogResponse {
       id?: string;
       gameDate?: string;
       atVs?: string;
+      team?: { abbreviation?: string };
       opponent?: { abbreviation?: string; logo?: string };
       gameResult?: string;
       score?: string;
@@ -132,12 +133,13 @@ function extractLast10Logs(
   slateDateYyyymmdd: string,
   excludeGameIds: Set<string>,
   opponentAbbrForH2h?: string,
+  currentTeamAbbr?: string,
 ) {
   const rawCols = Array.isArray(gl?.labels) && gl.labels.length > 0
     ? gl.labels
     : gl?.names;
   if (!gl || !Array.isArray(rawCols) || !Array.isArray(gl.seasonTypes)) {
-    return { recent: [], h2h: [], daysSinceLastGame: 999 };
+    return { recent: [], h2h: [], daysSinceLastGame: 999, recentTrade: undefined };
   }
 
   const cols = rawCols.map((n) => n.toUpperCase());
@@ -156,7 +158,7 @@ function extractLast10Logs(
   );
 
   if (iPts === -1 || iReb === -1 || iAst === -1) {
-    return { recent: [], h2h: [], daysSinceLastGame: 999 };
+    return { recent: [], h2h: [], daysSinceLastGame: 999, recentTrade: undefined };
   }
 
   const slateMs = parseYyyymmddToUtcMs(slateDateYyyymmdd);
@@ -169,6 +171,7 @@ function extractLast10Logs(
   type LogRow = {
     gameId: string;
     date: string;
+    teamAbbr?: string;
     opponent: string;
     opponentLogo: string;
     isHome: boolean;
@@ -226,6 +229,9 @@ function extractLast10Logs(
         const row: LogRow = {
           gameId: ev.eventId,
           date: dateStr,
+          ...(meta?.team?.abbreviation
+            ? { teamAbbr: meta.team.abbreviation.toUpperCase() }
+            : {}),
           opponent: oppAbbr,
           opponentLogo: meta?.opponent?.logo || teamLogoUrl(oppAbbr),
           isHome: meta?.atVs === "vs",
@@ -249,21 +255,51 @@ function extractLast10Logs(
 
   // Sort newest first and take up to 10 games
   rawLogs.sort((a, b) => b.date.localeCompare(a.date));
-  const recent = rawLogs.slice(0, 10);
-  if (recent.length === 0) return { recent: [], h2h: [], daysSinceLastGame: 999 };
+  const recentRaw = rawLogs.slice(0, 10);
+  if (recentRaw.length === 0) {
+    return { recent: [], h2h: [], daysSinceLastGame: 999, recentTrade: undefined };
+  }
 
   // Require the player's most recent game to be within the last 45 days (catches returning stars without prior-season ghosts)
-  const newestMs = Date.parse(`${recent[0].date}T00:00:00Z`);
+  const newestMs = Date.parse(`${recentRaw[0].date}T00:00:00Z`);
   if (!Number.isFinite(newestMs) || slateMs - newestMs > maxInactiveMs) {
-    return { recent: [], h2h: [], daysSinceLastGame: 999 };
+    return { recent: [], h2h: [], daysSinceLastGame: 999, recentTrade: undefined };
   }
+
+  // Detect recent trade / new team addition by comparing gamelog team abbreviations vs current roster team
+  let recentTrade: { prevTeamAbbr: string; gamesWithNewTeam: number } | undefined;
+  const curTeam = currentTeamAbbr?.toUpperCase();
+  if (curTeam) {
+    let gamesWithNewTeam = 0;
+    let prevTeamAbbr: string | undefined;
+    for (const g of recentRaw) {
+      if (!g.teamAbbr) continue;
+      if (g.teamAbbr === curTeam) {
+        if (!prevTeamAbbr) gamesWithNewTeam += 1;
+      } else {
+        prevTeamAbbr = g.teamAbbr;
+        break;
+      }
+    }
+    if (prevTeamAbbr && gamesWithNewTeam <= 5) {
+      recentTrade = { prevTeamAbbr, gamesWithNewTeam };
+    }
+  }
+
+  const stripTeam = ({ teamAbbr: _t, ...rest }: LogRow) => rest;
+  const recent = recentRaw.map(stripTeam);
 
   const daysSinceLastGame = Math.max(
     0,
     Math.round((slateMs - newestMs) / DAY_MS),
   );
   h2hLogs.sort((a, b) => b.date.localeCompare(a.date));
-  return { recent, h2h: h2hLogs.slice(0, 6), daysSinceLastGame };
+  return {
+    recent,
+    h2h: h2hLogs.slice(0, 6).map(stripTeam),
+    daysSinceLastGame,
+    recentTrade,
+  };
 }
 
 type BookStatKey =
@@ -991,6 +1027,117 @@ function detectMinutesRestriction(
   return undefined;
 }
 
+function detectGameStakes(ev: {
+  season?: { type?: number; slug?: string };
+  competitions?: Array<{
+    notes?: Array<{ type?: string; headline?: string }>;
+  }>;
+}): string | undefined {
+  const notes = ev.competitions?.[0]?.notes ?? [];
+  for (const n of notes) {
+    const headline = n.headline?.trim();
+    if (
+      headline &&
+      /\b(nba cup|cup|play-in|playoff|conference|round|finals|semifinal|quarterfinal|championship)\b/i.test(
+        headline,
+      )
+    ) {
+      return headline;
+    }
+  }
+  if (ev.season?.type === 3) return "NBA Playoffs";
+  if (ev.season?.type === 5) return "Play-In Tournament";
+  return undefined;
+}
+
+function computeProjectedMinutes(input: {
+  l5AvgMin: number;
+  l10AvgMin: number;
+  minutesRestriction?: string;
+  spreadAbs?: number;
+  isB2B?: boolean;
+  teammatesOutCount: number;
+  teammatesReturningCount: number;
+  gameStakes?: string;
+  recentTrade?: { prevTeamAbbr: string; gamesWithNewTeam: number };
+}): { projMin: number; projMinNote?: string } {
+  const {
+    l5AvgMin,
+    l10AvgMin,
+    minutesRestriction,
+    spreadAbs,
+    isB2B,
+    teammatesOutCount,
+    teammatesReturningCount,
+    gameStakes,
+    recentTrade,
+  } = input;
+
+  const base = l5AvgMin * 0.65 + l10AvgMin * 0.35;
+  const reasons: string[] = [];
+
+  if (minutesRestriction) {
+    const rangeMatch = minutesRestriction.match(/(\d{2})-(\d{2})m/);
+    const singleMatch = minutesRestriction.match(/~(\d{2})m/);
+    let capped = Math.min(base - 4, 26);
+    if (rangeMatch) {
+      capped = Math.min(
+        base,
+        (Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2,
+      );
+    } else if (singleMatch) {
+      capped = Math.min(base, Number(singleMatch[1]));
+    }
+    const projMin = Number(Math.max(10, Math.min(42, capped)).toFixed(1));
+    return { projMin, projMinNote: minutesRestriction };
+  }
+
+  let proj = base;
+
+  if (gameStakes && base >= 28) {
+    proj += 2.0;
+    const shortStakes = /cup/i.test(gameStakes)
+      ? "NBA Cup"
+      : /play-in/i.test(gameStakes)
+        ? "Play-In"
+        : "Playoffs";
+    reasons.push(`${shortStakes} +2m`);
+  }
+
+  if (typeof spreadAbs === "number" && spreadAbs >= 11) {
+    proj -= 2.5;
+    reasons.push("Blowout -2.5m");
+  }
+
+  if (isB2B) {
+    proj -= 1.5;
+    reasons.push("B2B -1.5m");
+  }
+
+  if (teammatesOutCount >= 2) {
+    proj += 1.5;
+    reasons.push(`${teammatesOutCount} OUT +1.5m`);
+  } else if (teammatesOutCount === 1) {
+    proj += 0.5;
+  }
+
+  if (teammatesReturningCount > 0) {
+    proj -= 1.5;
+    reasons.push("Teammate back -1.5m");
+  }
+
+  if (recentTrade && recentTrade.gamesWithNewTeam <= 2) {
+    proj -= 1.5;
+    reasons.push("New team -1.5m");
+  }
+
+  const projMin = Number(Math.max(10, Math.min(42, proj)).toFixed(1));
+  return {
+    projMin,
+    ...(reasons.length > 0 ? { projMinNote: reasons.join(" · ") } : {}),
+  };
+}
+
 export async function buildNbaSlatePayload(
   requestedDate?: string,
   keys?: { propLineApiKey?: string; oddsApiKey?: string },
@@ -1006,8 +1153,10 @@ export async function buildNbaSlatePayload(
       id: string;
       date: string;
       shortName: string;
+      season?: { type?: number; slug?: string };
       status?: { type?: { shortDetail?: string; state?: "pre" | "in" | "post" } };
       competitions?: Array<{
+        notes?: Array<{ type?: string; headline?: string }>;
         odds?: Array<{
           details?: string;
           overUnder?: number;
@@ -1071,6 +1220,7 @@ export async function buildNbaSlatePayload(
       record: string;
       score: string;
     };
+    gameStakes?: string;
     overUnder?: number;
     spreadDetails?: string;
     spreadAbs?: number;
@@ -1082,6 +1232,18 @@ export async function buildNbaSlatePayload(
     awayQuestionable?: string[];
     homeReturning?: Array<{ name: string; daysOff: number }>;
     awayReturning?: Array<{ name: string; daysOff: number }>;
+    homeTradedIn?: Array<{
+      name: string;
+      prevTeamAbbr: string;
+      gamesWithNewTeam: number;
+      projMin: number;
+    }>;
+    awayTradedIn?: Array<{
+      name: string;
+      prevTeamAbbr: string;
+      gamesWithNewTeam: number;
+      projMin: number;
+    }>;
     homeInjuryNotes?: Array<{ name: string; status: string; comment?: string }>;
     awayInjuryNotes?: Array<{ name: string; status: string; comment?: string }>;
   }> = [];
@@ -1098,6 +1260,7 @@ export async function buildNbaSlatePayload(
       opponentLogo: string;
       isHome: boolean;
       isB2B: boolean;
+      gameStakes?: string;
       gameTotal?: number;
       spreadAbs?: number;
     }
@@ -1114,6 +1277,7 @@ export async function buildNbaSlatePayload(
     const awayLogo =
       awayComp.team.logo || teamLogoUrl(awayComp.team.abbreviation);
     const gameState: "pre" | "in" | "post" = ev.status?.type?.state ?? "pre";
+    const gameStakes = detectGameStakes(ev);
 
     const vegas = comp?.odds?.[0];
     const overUnder =
@@ -1156,6 +1320,7 @@ export async function buildNbaSlatePayload(
         record: awayComp.records?.[0]?.summary ?? "",
         score: awayComp.score ?? "",
       },
+      ...(gameStakes ? { gameStakes } : {}),
       ...(overUnder !== undefined ? { overUnder } : {}),
       ...(spreadDetails ? { spreadDetails } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
@@ -1173,6 +1338,7 @@ export async function buildNbaSlatePayload(
       opponentLogo: awayLogo,
       isHome: true,
       isB2B: homeB2B,
+      ...(gameStakes ? { gameStakes } : {}),
       ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
     });
@@ -1187,6 +1353,7 @@ export async function buildNbaSlatePayload(
       opponentLogo: homeLogo,
       isHome: false,
       isB2B: awayB2B,
+      ...(gameStakes ? { gameStakes } : {}),
       ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
     });
@@ -1426,17 +1593,21 @@ export async function buildNbaSlatePayload(
         recent: logs,
         h2h: h2hLogs,
         daysSinceLastGame,
+        recentTrade,
       } = extractLast10Logs(
         gl,
         date,
         slateGameIds,
         teamMeta.opponentAbbr,
+        teamMeta.teamAbbr,
       );
       if (logs.length < 3) return null;
 
       const avgMin =
         logs.slice(0, 5).reduce((s, g) => s + g.min, 0) /
         Math.min(5, logs.length);
+      const l10AvgMin =
+        logs.reduce((s, g) => s + g.min, 0) / logs.length;
       if (avgMin < 14) return null; // rotation players only
 
       // Filter out low-minute bench players who haven't played in >21 days,
@@ -1470,6 +1641,7 @@ export async function buildNbaSlatePayload(
         opponentAbbr: teamMeta.opponentAbbr,
         opponentLogo: teamMeta.opponentLogo,
         isHome: teamMeta.isHome,
+        ...(teamMeta.gameStakes ? { gameStakes: teamMeta.gameStakes } : {}),
         ...(teamMeta.isB2B ? { isB2B: true } : {}),
         ...(teamMeta.gameTotal !== undefined
           ? { gameTotal: teamMeta.gameTotal }
@@ -1480,9 +1652,11 @@ export async function buildNbaSlatePayload(
         ...(teammatesOut?.length ? { teammatesOut } : {}),
         ...(returningDaysOff !== undefined ? { returningDaysOff } : {}),
         ...(minutesRestriction ? { minutesRestriction } : {}),
+        ...(recentTrade ? { recentTrade } : {}),
         injuryStatus: cand.injuryStatus,
         ...(cand.injuryNote ? { injuryNote: cand.injuryNote } : {}),
         avgMin: Number(avgMin.toFixed(1)),
+        l10AvgMin,
         logs,
         ...(h2hLogs.length > 0 ? { h2hLogs } : {}),
       };
@@ -1517,21 +1691,81 @@ export async function buildNbaSlatePayload(
     if (aRet?.length) g.awayReturning = aRet;
   }
 
+  // Compute projected minutes for every player and index recently traded-in players per team
+  const projMinByPlayerId = new Map<
+    string,
+    { projMin: number; projMinNote?: string }
+  >();
+  const teamTradedInMap = new Map<
+    string,
+    Array<{
+      name: string;
+      prevTeamAbbr: string;
+      gamesWithNewTeam: number;
+      projMin: number;
+    }>
+  >();
+
+  for (const p of validRawPlayers) {
+    const teammatesRetCount = (teamReturningMap.get(p.teamId) ?? []).filter(
+      (r) => r.name !== p.name,
+    ).length;
+    const proj = computeProjectedMinutes({
+      l5AvgMin: p.avgMin,
+      l10AvgMin: p.l10AvgMin,
+      minutesRestriction: p.minutesRestriction,
+      spreadAbs: p.spreadAbs,
+      isB2B: p.isB2B,
+      teammatesOutCount: p.teammatesOut?.length ?? 0,
+      teammatesReturningCount: teammatesRetCount,
+      gameStakes: p.gameStakes,
+      recentTrade: p.recentTrade,
+    });
+    projMinByPlayerId.set(p.id, proj);
+
+    if (p.recentTrade) {
+      const list = teamTradedInMap.get(p.teamId) ?? [];
+      list.push({
+        name: p.name,
+        prevTeamAbbr: p.recentTrade.prevTeamAbbr,
+        gamesWithNewTeam: p.recentTrade.gamesWithNewTeam,
+        projMin: proj.projMin,
+      });
+      teamTradedInMap.set(p.teamId, list);
+    }
+  }
+
+  for (const g of games) {
+    const hTraded = teamTradedInMap.get(g.home.id);
+    const aTraded = teamTradedInMap.get(g.away.id);
+    if (hTraded?.length) g.homeTradedIn = hTraded;
+    if (aTraded?.length) g.awayTradedIn = aTraded;
+  }
+
   // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches (for pre games),
   // or saved pre-game snapshot + final box score (for post games).
   let anyLiveBookLines = false;
   const freshPregameSnapshot: PregameSnapshotMap = {};
 
   const players = validRawPlayers.map((rawP) => {
-    const { opponentId, ...basePlayer } = rawP;
+    const { opponentId, l10AvgMin: _l10Min, ...basePlayer } = rawP;
     const teammatesReturning = (teamReturningMap.get(rawP.teamId) ?? []).filter(
       (r) => r.name !== rawP.name,
     );
     const opponentReturning = teamReturningMap.get(opponentId) ?? [];
+    const teammatesTradedIn = (teamTradedInMap.get(rawP.teamId) ?? []).filter(
+      (t) => t.name !== rawP.name,
+    );
+    const opponentTradedIn = teamTradedInMap.get(opponentId) ?? [];
+    const proj = projMinByPlayerId.get(rawP.id);
     const p = {
       ...basePlayer,
+      ...(proj ? { projMin: proj.projMin } : {}),
+      ...(proj?.projMinNote ? { projMinNote: proj.projMinNote } : {}),
       ...(teammatesReturning.length > 0 ? { teammatesReturning } : {}),
       ...(opponentReturning.length > 0 ? { opponentReturning } : {}),
+      ...(teammatesTradedIn.length > 0 ? { teammatesTradedIn } : {}),
+      ...(opponentTradedIn.length > 0 ? { opponentTradedIn } : {}),
     };
       if (p.gameState !== "pre") {
         const snapshotLines = savedPregameLines[p.id];
