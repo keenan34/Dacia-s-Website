@@ -1556,12 +1556,21 @@ export async function buildNbaSlatePayload(
         /\b(listed as questionable|upgraded to questionable|is questionable|game-time decision)\b/i.test(
           comment,
         );
+      const blurbSaysOut =
+        !blurbSaysPlaying &&
+        !blurbSaysQuestionable &&
+        /\b(has been ruled out|is ruled out|ruled out for (?:tonight|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|will not play|won't play|will sit out|will miss (?:tonight|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|is out (?:for|against|vs)|remains out)\b/i.test(
+          comment,
+        );
 
       const isStaleOutOverride =
         inj === "out" &&
         (hasLiveBookLine || blurbSaysPlaying || blurbSaysQuestionable);
 
-      if (inj === "out" && !isStaleOutOverride) {
+      const isRuledOutByBlurb =
+        inj !== "out" && blurbSaysOut && !hasLiveBookLine;
+
+      if ((inj === "out" && !isStaleOutOverride) || isRuledOutByBlurb) {
         outNames.push(a.displayName);
         if (comment) {
           notes.push({ name: a.displayName, status: "Out", comment });
