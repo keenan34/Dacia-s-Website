@@ -9,6 +9,7 @@ import {
   type NbaStatKey,
   type PlayerGameLog,
   type PropDirection,
+  type PropDirectionFilter,
   type PropSortMode,
   type TeamDefenseProfile,
 } from "./types";
@@ -370,7 +371,7 @@ export function evaluateProp(input: {
 
 export function rankHottestProps(input: {
   players: NbaPlayerSlateData[];
-  direction: PropDirection;
+  direction: PropDirectionFilter;
   statFilter: NbaStatKey | "ALL";
   gameFilter: string | "ALL";
   minL5Hits: number;
@@ -402,6 +403,8 @@ export function rankHottestProps(input: {
   const q = search.trim().toLowerCase();
   const statsToEval: NbaStatKey[] =
     statFilter === "ALL" ? NBA_STATS : [statFilter];
+  const directionsToEval: PropDirection[] =
+    direction === "ALL" ? ["over", "under"] : [direction];
 
   const results: EvaluatedProp[] = [];
   const anyBookMatches = players.some(
@@ -433,72 +436,95 @@ export function rankHottestProps(input: {
 
     for (const stat of statsToEval) {
       const overrideKey = `${player.id}:${stat}`;
-      const evaluated = evaluateProp({
-        player,
-        stat,
-        direction,
-        customLine: customLines[overrideKey],
-        defenseByTeam,
-      });
+      const passingForStat: EvaluatedProp[] = [];
 
-      // When Books Only is active on upcoming games, require a live sportsbook line
-      // AND (when FD/DK directional matches exist on the slate) require that exact side (Over or Under) to be offered
-      if (
-        booksOnly &&
-        !q &&
-        (player.gameState ?? "pre") === "pre" &&
-        !evaluated.isCustomLine
-      ) {
-        if (!evaluated.isLiveBookLine) continue;
-        if (anyBookMatches) {
-          const dirMatch = player.bookMatches?.[stat]?.[direction];
-          if (!dirMatch?.fanduel && !dirMatch?.draftkings) {
-            continue;
+      for (const dir of directionsToEval) {
+        const evaluated = evaluateProp({
+          player,
+          stat,
+          direction: dir,
+          customLine: customLines[overrideKey],
+          defenseByTeam,
+        });
+
+        // When Books Only is active on upcoming games, require a live sportsbook line
+        // AND (when FD/DK directional matches exist on the slate) require that exact side (Over or Under) to be offered
+        if (
+          booksOnly &&
+          !q &&
+          (player.gameState ?? "pre") === "pre" &&
+          !evaluated.isCustomLine
+        ) {
+          if (!evaluated.isLiveBookLine) continue;
+          if (anyBookMatches) {
+            const dirMatch = player.bookMatches?.[stat]?.[dir];
+            if (!dirMatch?.fanduel && !dirMatch?.draftkings) {
+              continue;
+            }
           }
         }
+
+        // Filter out heavily juiced favorites worse than maxFavoriteOdds (e.g. -350 / -400 when max is -300)
+        if (
+          maxFavoriteOdds !== undefined &&
+          !q &&
+          !evaluated.isCustomLine &&
+          evaluated.bookOdds !== undefined &&
+          evaluated.bookOdds < maxFavoriteOdds
+        ) {
+          continue;
+        }
+
+        // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
+        // unless the user explicitly filtered to that stat, searched, or set a custom line
+        const isLowVolumeStat =
+          stat === "3PM" ||
+          stat === "STL" ||
+          stat === "BLK" ||
+          stat === "STL+BLK";
+        if (
+          isLowVolumeStat &&
+          statFilter === "ALL" &&
+          !q &&
+          evaluated.line <= 0.5 &&
+          evaluated.l10Avg < 0.7 &&
+          !evaluated.isCustomLine
+        ) {
+          continue;
+        }
+
+        if (evaluated.l5Hits < minL5Hits) continue;
+        if (
+          matchupFilter === "SMASH" &&
+          evaluated.matchup?.grade !== "smash"
+        ) {
+          continue;
+        }
+        if (
+          matchupFilter === "FAVORABLE" &&
+          evaluated.matchup?.grade !== "smash" &&
+          evaluated.matchup?.grade !== "good"
+        ) {
+          continue;
+        }
+        passingForStat.push(evaluated);
       }
 
-      // Filter out heavily juiced favorites worse than maxFavoriteOdds (e.g. -350 / -400 when max is -300)
-      if (
-        maxFavoriteOdds !== undefined &&
-        !q &&
-        !evaluated.isCustomLine &&
-        evaluated.bookOdds !== undefined &&
-        evaluated.bookOdds < maxFavoriteOdds
-      ) {
-        continue;
+      if (passingForStat.length === 1) {
+        results.push(passingForStat[0]);
+      } else if (passingForStat.length > 1) {
+        // De-duplicate (player, stat) in unified Both mode by keeping the stronger side
+        passingForStat.sort((a, b) => {
+          if (sortBy === "edge") {
+            const ea = a.edgePct ?? -999;
+            const eb = b.edgePct ?? -999;
+            if (eb !== ea) return eb - ea;
+          }
+          if (b.hotScore !== a.hotScore) return b.hotScore - a.hotScore;
+          return b.l10Rate - a.l10Rate;
+        });
+        results.push(passingForStat[0]);
       }
-
-      // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
-      // unless the user explicitly filtered to that stat, searched, or set a custom line
-      const isLowVolumeStat =
-        stat === "3PM" || stat === "STL" || stat === "BLK" || stat === "STL+BLK";
-      if (
-        isLowVolumeStat &&
-        statFilter === "ALL" &&
-        !q &&
-        evaluated.line <= 0.5 &&
-        evaluated.l10Avg < 0.7 &&
-        !evaluated.isCustomLine
-      ) {
-        continue;
-      }
-
-      if (evaluated.l5Hits < minL5Hits) continue;
-      if (
-        matchupFilter === "SMASH" &&
-        evaluated.matchup?.grade !== "smash"
-      ) {
-        continue;
-      }
-      if (
-        matchupFilter === "FAVORABLE" &&
-        evaluated.matchup?.grade !== "smash" &&
-        evaluated.matchup?.grade !== "good"
-      ) {
-        continue;
-      }
-      results.push(evaluated);
     }
   }
 

@@ -462,4 +462,33 @@ describe("NBA streakEngine", () => {
     });
     expect(byEdge.map((p) => p.player.id)).toEqual(["dog", "fav"]);
   });
+
+  it("unifies Overs and Unders when direction is ALL and de-duplicates each player/stat to the stronger side", () => {
+    const overGuy: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "over-guy",
+      bookLines: { PTS: 26.5 }, // hits 5/5 OVER (32,29,31,28,30)
+    };
+    const underGuy: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "under-guy",
+      bookLines: { PTS: 35.5 }, // hits 5/5 UNDER
+    };
+
+    const mixed = rankHottestProps({
+      players: [overGuy, underGuy],
+      direction: "ALL",
+      statFilter: "PTS",
+      gameFilter: "ALL",
+      minL5Hits: 0,
+      search: "",
+      customLines: {},
+    });
+
+    // Exactly 1 card per (player, stat) — no duplicate Over+Under for the same player
+    expect(mixed).toHaveLength(2);
+    const byId = new Map(mixed.map((p) => [p.player.id, p.direction]));
+    expect(byId.get("over-guy")).toBe("over");
+    expect(byId.get("under-guy")).toBe("under");
+  });
 });

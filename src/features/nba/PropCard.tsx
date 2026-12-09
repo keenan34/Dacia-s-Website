@@ -811,7 +811,11 @@ export function PropCard({
       {/* Prop line + inline adjuster */}
       <div className="flex flex-wrap items-center justify-between gap-2 border border-border bg-bg px-3 py-2">
         <div className="flex items-baseline gap-2">
-          <span className="font-mono text-xs text-muted">
+          <span
+            className={`font-mono text-xs font-semibold ${
+              direction === "over" ? "text-[#22c55e]" : "text-[#06b6d4]"
+            }`}
+          >
             {direction === "over" ? "OVER" : "UNDER"}
           </span>
           <span className="font-mono text-lg font-semibold tabular-nums text-text">

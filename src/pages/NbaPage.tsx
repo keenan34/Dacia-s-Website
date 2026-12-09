@@ -57,6 +57,7 @@ import {
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
+  type PropDirectionFilter,
   type PropSortMode,
   type SlipLeg,
   type TrackedSlip,
@@ -108,7 +109,8 @@ export function NbaPage() {
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
   const [view, setView] = useState<"hot" | "games" | "tracked">("hot");
   const [trackedSubTab, setTrackedSubTab] = useState<"slips" | "recap">("slips");
-  const [direction, setDirection] = useState<PropDirection>("over");
+  const [directionFilter, setDirectionFilter] =
+    useState<PropDirectionFilter>("ALL");
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
   const [matchupFilter, setMatchupFilter] = useState<MatchupFilter>("ALL");
@@ -181,7 +183,7 @@ export function NbaPage() {
     setLockedOrderKeys(null);
   }, [
     view,
-    direction,
+    directionFilter,
     statFilter,
     minL5Hits,
     matchupFilter,
@@ -394,15 +396,32 @@ export function NbaPage() {
     if (selectedPlayer) {
       const statsToShow: NbaStatKey[] =
         statFilter === "ALL" ? NBA_STATS : [statFilter];
-      return statsToShow.map((stat) =>
-        evaluateProp({
+      return statsToShow.map((stat) => {
+        if (directionFilter !== "ALL") {
+          return evaluateProp({
+            player: selectedPlayer,
+            stat,
+            direction: directionFilter,
+            customLine: customLines[`${selectedPlayer.id}:${stat}`],
+            defenseByTeam,
+          });
+        }
+        const overEval = evaluateProp({
           player: selectedPlayer,
           stat,
-          direction,
+          direction: "over",
           customLine: customLines[`${selectedPlayer.id}:${stat}`],
           defenseByTeam,
-        }),
-      );
+        });
+        const underEval = evaluateProp({
+          player: selectedPlayer,
+          stat,
+          direction: "under",
+          customLine: customLines[`${selectedPlayer.id}:${stat}`],
+          defenseByTeam,
+        });
+        return underEval.hotScore > overEval.hotScore ? underEval : overEval;
+      });
     }
 
     const isSearching = search.trim().length > 0;
@@ -424,7 +443,7 @@ export function NbaPage() {
 
     return rankHottestProps({
       players: playersForRanking,
-      direction,
+      direction: directionFilter,
       statFilter,
       gameFilter: isSearching ? "ALL" : activeGameIdForTab,
       minL5Hits: isSearching || view !== "hot" ? 0 : minL5Hits,
@@ -442,7 +461,7 @@ export function NbaPage() {
     booksOnly,
     customLines,
     defenseByTeam,
-    direction,
+    directionFilter,
     games,
     hideRedFlags,
     matchupFilter,
@@ -460,19 +479,20 @@ export function NbaPage() {
       return rankedProps.slice(0, 48);
     }
     const items: EvaluatedProp[] = [];
-    for (const key of lockedOrderKeys) {
-      const sep = key.lastIndexOf(":");
-      if (sep <= 0) continue;
-      const playerId = key.slice(0, sep);
-      const stat = key.slice(sep + 1) as NbaStatKey;
+    for (const lockedKey of lockedOrderKeys) {
+      const parts = lockedKey.split(":");
+      if (parts.length < 3) continue;
+      const dir = parts[parts.length - 1] as PropDirection;
+      const stat = parts[parts.length - 2] as NbaStatKey;
+      const playerId = parts.slice(0, -2).join(":");
       const player = playersById.get(playerId);
       if (!player) continue;
       items.push(
         evaluateProp({
           player,
           stat,
-          direction,
-          customLine: customLines[key],
+          direction: dir,
+          customLine: customLines[`${playerId}:${stat}`],
           defenseByTeam,
         }),
       );
@@ -481,14 +501,17 @@ export function NbaPage() {
   }, [
     customLines,
     defenseByTeam,
-    direction,
     lockedOrderKeys,
     playersById,
     rankedProps,
   ]);
 
   function handleAdjustLine(key: string, nextLine: number) {
-    setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
+    setLockedOrderKeys(
+      (prev) =>
+        prev ??
+        displayedProps.map((p) => `${p.player.id}:${p.stat}:${p.direction}`),
+    );
     setCustomLines((prev) => ({ ...prev, [key]: nextLine }));
     setSlip((prev) =>
       prev.map((leg) =>
@@ -500,7 +523,11 @@ export function NbaPage() {
   }
 
   function handleResetLine(key: string) {
-    setLockedOrderKeys((prev) => prev ?? displayedProps.map((p) => p.key));
+    setLockedOrderKeys(
+      (prev) =>
+        prev ??
+        displayedProps.map((p) => `${p.player.id}:${p.stat}:${p.direction}`),
+    );
     setCustomLines((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -801,7 +828,7 @@ export function NbaPage() {
           slip.length > 0 ? "pb-28 sm:pb-24" : ""
         }`}
       >
-        {/* View mode + direction tabs */}
+        {/* View mode tabs */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="grid grid-cols-3 border border-border bg-surface sm:inline-grid">
             {(
@@ -832,31 +859,6 @@ export function NbaPage() {
                     />
                   ) : null}
                   <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid">
-            {(["over", "under"] as const).map((dir) => {
-              const active = direction === dir;
-              return (
-                <button
-                  key={dir}
-                  type="button"
-                  onClick={() => setDirection(dir)}
-                  className={`relative min-h-[42px] cursor-pointer px-4 py-2 font-mono text-xs font-semibold uppercase transition-colors sm:min-h-0 ${
-                    active ? "text-accent-text" : "text-muted hover:text-text"
-                  }`}
-                >
-                  {active ? (
-                    <motion.span
-                      layoutId="nba-dir-tab"
-                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute inset-0 bg-accent"
-                    />
-                  ) : null}
-                  <span className="relative z-10">{dir}</span>
                 </button>
               );
             })}
@@ -1069,8 +1071,40 @@ export function NbaPage() {
             </div>
           </div>
 
-          {/* Row 2: Structured labeled control grid (clean 2x2 on mobile, 4-col on desktop) */}
-          <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3 lg:grid-cols-4">
+          {/* Row 2: Structured labeled control grid (clean 2-col on mobile, 5-col on desktop) */}
+          <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3 lg:grid-cols-5">
+            <div className="space-y-1">
+              <span className="block font-mono text-[10px] text-muted">
+                Side
+              </span>
+              <div className="grid grid-cols-3 border border-border bg-bg">
+                {(
+                  [
+                    { id: "ALL", label: "Both" },
+                    { id: "over", label: "Overs" },
+                    { id: "under", label: "Unders" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDirectionFilter(opt.id)}
+                    className={`h-9 cursor-pointer border-r border-border font-mono text-xs transition-colors last:border-r-0 ${
+                      directionFilter === opt.id
+                        ? opt.id === "over"
+                          ? "bg-[#22c55e] font-semibold text-bg"
+                          : opt.id === "under"
+                            ? "bg-[#06b6d4] font-semibold text-bg"
+                            : "bg-text font-semibold text-bg"
+                        : "text-muted hover:text-text"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {view === "hot" ? (
               <div className="space-y-1">
                 <span className="block font-mono text-[10px] text-muted">
@@ -1116,17 +1150,21 @@ export function NbaPage() {
                         id: "FAVORABLE",
                         label: "Good+",
                         tip:
-                          direction === "over"
-                            ? "Favorable defenses (#20–#30 softest vs position & team)"
-                            : "Tough defenses (#1–#11 stingiest vs position & team)",
+                          directionFilter === "under"
+                            ? "Tough defenses (#1–#11 stingiest vs position & team)"
+                            : directionFilter === "over"
+                              ? "Favorable defenses (#20–#30 softest vs position & team)"
+                              : "Favorable matchups for each prop's side (soft for Overs, stingy for Unders)",
                       },
                       {
                         id: "SMASH",
                         label: "Smash",
                         tip:
-                          direction === "over"
-                            ? "Top smash spots (#25–#30 softest defenses)"
-                            : "Top Under smash spots (#1–#6 toughest defenses)",
+                          directionFilter === "under"
+                            ? "Top Under smash spots (#1–#6 toughest defenses)"
+                            : directionFilter === "over"
+                              ? "Top Over smash spots (#25–#30 softest defenses)"
+                              : "Elite spots for each prop's side (#25–#30 for Overs, #1–#6 for Unders)",
                       },
                     ] as const
                   ).map((opt) => (
@@ -1186,7 +1224,7 @@ export function NbaPage() {
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="col-span-2 space-y-1 lg:col-span-1">
               <span className="block font-mono text-[10px] text-muted">
                 Safety &amp; Books
               </span>
@@ -1237,9 +1275,8 @@ export function NbaPage() {
             <div className="grid gap-2 border-t border-border pt-3 font-mono text-[11px] text-muted sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <strong className="text-[#22c55e]">Good+ / Smash</strong>{" "}
-                {direction === "over"
-                  ? "Favorable (#20–#30) and elite (#25–#30) soft defenses."
-                  : "Stingy (#1–#11) and elite (#1–#6) tough defenses."}
+                Direction-aware defense ranks: soft defenses (#20–#30) for Overs
+                and stingy defenses (#1–#11) for Unders.
               </div>
               <div>
                 <strong className="text-text">Hottest / Best Edge</strong>{" "}
@@ -1958,7 +1995,7 @@ export function NbaPage() {
                     : undefined;
                 return (
                   <PropCard
-                    key={prop.key}
+                    key={`${prop.key}:${prop.direction}`}
                     prop={prop}
                     isInSlip={slipIds.has(legId)}
                     h2hDiff={latestH2hDiffByPlayerId.get(prop.player.id)}

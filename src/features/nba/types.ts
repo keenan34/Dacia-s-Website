@@ -23,6 +23,8 @@ export const NBA_STATS: NbaStatKey[] = [
 
 export type PropDirection = "over" | "under";
 
+export type PropDirectionFilter = "ALL" | PropDirection;
+
 export type NbaPosition = "G" | "F" | "C";
 
 export type MatchupFilter = "ALL" | "FAVORABLE" | "SMASH";
