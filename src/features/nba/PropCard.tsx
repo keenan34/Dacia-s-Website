@@ -828,7 +828,7 @@ export function PropCard({
               >
                 {formatAmericanOdds(liveBookOdds)}
               </span>
-              {valueEdge && valueEdge.edgePct >= 5 ? (
+              {valueEdge && valueEdge.edgePct >= 3 ? (
                 <span
                   title={`Model: ${Math.round(valueEdge.modelProb * 100)}% vs Book implied: ${Math.round(valueEdge.impliedProb * 100)}%`}
                   className="border border-[#22c55e] bg-bg px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#22c55e]"

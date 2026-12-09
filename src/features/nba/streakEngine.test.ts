@@ -410,5 +410,56 @@ describe("NBA streakEngine", () => {
       "at-cap",
       "both-sides",
     ]);
+
+    // sortBy: "edge" ranks higher +Edge underdog (+135) above heavily juiced favorite (-260)
+    const heavyFav: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "fav",
+      bookLines: { PTS: 26.5 },
+      bookMatches: {
+        PTS: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "f1", line: 26.5, odds: -260 },
+          },
+        },
+      },
+    };
+    const valueDog: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "dog",
+      isB2B: true, // slightly lower hotScore than fav
+      bookLines: { PTS: 26.5 },
+      bookMatches: {
+        PTS: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "d1", line: 26.5, odds: 135 },
+          },
+        },
+      },
+    };
+
+    const byHot = rankHottestProps({
+      players: [heavyFav, valueDog],
+      direction: "over",
+      statFilter: "PTS",
+      gameFilter: "ALL",
+      minL5Hits: 4,
+      search: "",
+      customLines: {},
+      sortBy: "hot",
+    });
+    expect(byHot.map((p) => p.player.id)).toEqual(["fav", "dog"]);
+
+    const byEdge = rankHottestProps({
+      players: [heavyFav, valueDog],
+      direction: "over",
+      statFilter: "PTS",
+      gameFilter: "ALL",
+      minL5Hits: 4,
+      search: "",
+      customLines: {},
+      sortBy: "edge",
+    });
+    expect(byEdge.map((p) => p.player.id)).toEqual(["dog", "fav"]);
   });
 });

@@ -311,18 +311,17 @@ export function evaluateProp(input: {
       ? Math.max(dkOdds, fdOdds)
       : (dkOdds ?? fdOdds);
 
-  const edgePct =
-    matchedBookOdds !== undefined
-      ? computeValueEdge({
-          hits: l10Hits,
-          total: l10Total,
-          values: recentValues.map((g) => g.value),
-          line,
-          direction,
-          bookOdds: matchedBookOdds,
-          matchupGrade: matchup?.grade,
-        })?.edgePct
-      : undefined;
+  // Compute +Edge vs live sportsbook implied probability when a matching book price exists,
+  // or vs standard -110 market vig on finished/baseline slates so Best Edge sort always works.
+  const edgePct = computeValueEdge({
+    hits: l10Hits,
+    total: l10Total,
+    values: recentValues.map((g) => g.value),
+    line,
+    direction,
+    bookOdds: matchedBookOdds ?? -110,
+    matchupGrade: matchup?.grade,
+  })?.edgePct;
 
   // Grade against tonight's final box score if the game is finished
   let todayOutcome: EvaluatedProp["todayOutcome"];
@@ -505,9 +504,17 @@ export function rankHottestProps(input: {
 
   return results.sort((a, b) => {
     if (sortBy === "edge") {
+      // Prefer props with live sportsbook odds when live odds exist, then sort by highest +Edge%
+      const aHasOdds = a.bookOdds !== undefined ? 1 : 0;
+      const bHasOdds = b.bookOdds !== undefined ? 1 : 0;
+      if (bHasOdds !== aHasOdds) return bHasOdds - aHasOdds;
+
       const ea = a.edgePct ?? -999;
       const eb = b.edgePct ?? -999;
       if (eb !== ea) return eb - ea;
+
+      if (b.l10Rate !== a.l10Rate) return b.l10Rate - a.l10Rate;
+      if (b.avgMarginL5 !== a.avgMarginL5) return b.avgMarginL5 - a.avgMarginL5;
     }
     if (b.hotScore !== a.hotScore) return b.hotScore - a.hotScore;
     if (b.streak !== a.streak) return b.streak - a.streak;
