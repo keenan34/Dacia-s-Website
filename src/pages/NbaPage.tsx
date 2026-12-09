@@ -20,7 +20,7 @@ import {
   type H2hLineupDiff,
 } from "@/features/nba/h2hLineup";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
-import { PropCard } from "@/features/nba/PropCard";
+import { PropCard, type PropPaceInfo } from "@/features/nba/PropCard";
 import {
   loadCustomLines,
   loadPregameSnapshot,
@@ -53,6 +53,7 @@ import {
   type EvaluatedProp,
   type MatchupFilter,
   type NbaDefenseResponse,
+  type NbaRecapResponse,
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
@@ -95,11 +96,18 @@ async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
   return (await res.json()) as NbaDefenseResponse;
 }
 
+async function fetchNbaRecap(): Promise<NbaRecapResponse | null> {
+  const res = await fetch("/api/nba/recap");
+  if (!res.ok) return null;
+  return (await res.json()) as NbaRecapResponse;
+}
+
 export function NbaPage() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
   const [view, setView] = useState<"hot" | "games" | "tracked">("hot");
+  const [trackedSubTab, setTrackedSubTab] = useState<"slips" | "recap">("slips");
   const [direction, setDirection] = useState<PropDirection>("over");
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
   const [minL5Hits, setMinL5Hits] = useState<number>(4);
@@ -211,6 +219,15 @@ export function NbaPage() {
   const { data: defenseData } = useQuery({
     queryKey: ["nba", "defense"],
     queryFn: fetchNbaDefense,
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+
+  // Lazy-fetch 5-day Model Recap only when user opens Tracked -> Model Recap
+  const { data: recapData, isLoading: recapLoading } = useQuery({
+    queryKey: ["nba", "recap"],
+    queryFn: fetchNbaRecap,
+    enabled: view === "tracked" && trackedSubTab === "recap",
     staleTime: 60 * 60_000,
     retry: false,
   });
@@ -919,6 +936,33 @@ export function NbaPage() {
                       </span>
                     ) : null}
                   </p>
+                  {g.awayImpliedTotal !== undefined &&
+                  g.homeImpliedTotal !== undefined ? (() => {
+                    const aPace = defenseByTeam?.[g.away.abbr]?.paceRank;
+                    const hPace = defenseByTeam?.[g.home.abbr]?.paceRank;
+                    const avgP =
+                      aPace !== undefined && hPace !== undefined
+                        ? (aPace + hPace) / 2
+                        : undefined;
+                    return (
+                      <p className="mt-0.5 font-mono text-[10px] text-muted">
+                        Imp: {g.away.abbr}{" "}
+                        <span className="text-text">{g.awayImpliedTotal}</span>
+                        {" · "}
+                        {g.home.abbr}{" "}
+                        <span className="text-text">{g.homeImpliedTotal}</span>
+                        {avgP !== undefined && avgP <= 10 ? (
+                          <span className="ml-1 font-semibold text-[#22c55e]">
+                            · Fast
+                          </span>
+                        ) : avgP !== undefined && avgP >= 21 ? (
+                          <span className="ml-1 font-semibold text-[#eab308]">
+                            · Slow
+                          </span>
+                        ) : null}
+                      </p>
+                    );
+                  })() : null}
                 </button>
               );
             })}
@@ -1424,6 +1468,168 @@ export function NbaPage() {
 
           return (
             <div className="space-y-4">
+              {/* Sub-toggle: My Tracked Slips | Model Recap (L5 Days) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex border border-border bg-surface">
+                  {(
+                    [
+                      { id: "slips", label: `My Slips (${trackedSlips.length})` },
+                      { id: "recap", label: "Model Recap (L5 Days)" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTrackedSubTab(tab.id)}
+                      className={`h-9 cursor-pointer border-r border-border px-3.5 font-mono text-xs transition-colors last:border-r-0 ${
+                        trackedSubTab === tab.id
+                          ? "bg-text font-semibold text-bg"
+                          : "text-muted hover:text-text"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {trackedSubTab === "recap" ? (
+                recapLoading ? (
+                  <div className="border border-border bg-surface p-8 text-center font-mono text-xs text-muted">
+                    Grading the last 5 NBA slates...
+                  </div>
+                ) : !recapData || recapData.days.length === 0 ? (
+                  <div className="border border-border bg-surface p-8 text-center font-mono text-xs text-muted">
+                    No finished NBA slates found in the last 5 days.
+                  </div>
+                ) : (() => {
+                  const fmtPct = (b: { hits: number; total: number }) =>
+                    b.total > 0 ? `${Math.round((b.hits / b.total) * 100)}%` : "—";
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {[
+                          { label: "Top 10 Overs (L5d)", b: recapData.totals.top10Over },
+                          { label: "Top 10 Unders (L5d)", b: recapData.totals.top10Under },
+                          { label: "Smash Overs (L5d)", b: recapData.totals.smashOver },
+                          { label: "Smash Unders (L5d)", b: recapData.totals.smashUnder },
+                        ].map((card) => {
+                          const pct =
+                            card.b.total > 0
+                              ? Math.round((card.b.hits / card.b.total) * 100)
+                              : 0;
+                          return (
+                            <div
+                              key={card.label}
+                              className="border border-border bg-surface p-3.5 font-mono"
+                            >
+                              <span className="block text-[10px] text-muted">
+                                {card.label}
+                              </span>
+                              <span className="mt-1 block text-lg font-semibold tabular-nums text-text">
+                                {card.b.hits}-{card.b.total - card.b.hits}{" "}
+                                <span
+                                  className={`text-sm ${
+                                    pct >= 55 ? "text-[#22c55e]" : "text-muted"
+                                  }`}
+                                >
+                                  ({fmtPct(card.b)})
+                                </span>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Daily Breakdown */}
+                      <div className="border border-border bg-surface">
+                        <div className="border-b border-border px-4 py-2.5 font-mono text-xs font-semibold text-text">
+                          Daily Top-10 Hottest Breakdown
+                        </div>
+                        <div className="divide-y divide-border font-mono text-xs">
+                          {recapData.days.map((d) => (
+                            <div
+                              key={d.date}
+                              className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-text">
+                                  {d.date}
+                                </span>
+                                <span className="text-[11px] text-muted">
+                                  · {d.games}g
+                                </span>
+                                <span
+                                  className={`border px-1.5 py-0.5 text-[10px] ${
+                                    d.hasBookLines
+                                      ? "border-[#22c55e] text-[#22c55e]"
+                                      : "border-border text-muted"
+                                  }`}
+                                >
+                                  {d.hasBookLines ? "Book Lines" : "Avg Lines"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-4 tabular-nums">
+                                <span className="text-muted">
+                                  OVR:{" "}
+                                  <strong className="text-text">
+                                    {d.top10Over.hits}/{d.top10Over.total} (
+                                    {fmtPct(d.top10Over)})
+                                  </strong>
+                                </span>
+                                <span className="text-muted">
+                                  UND:{" "}
+                                  <strong className="text-text">
+                                    {d.top10Under.hits}/{d.top10Under.total} (
+                                    {fmtPct(d.top10Under)})
+                                  </strong>
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* By Stat Hit Rates (4/5+ Pool) */}
+                      <div className="border border-border bg-surface p-4">
+                        <p className="mb-3 font-mono text-xs font-semibold text-text">
+                          Hit Rate by Stat (L5 Days · 4/5+ Pool)
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {NBA_STATS.map((st) => {
+                            const row = recapData.byStat[st];
+                            return (
+                              <div
+                                key={st}
+                                className="border border-border bg-bg p-2.5 font-mono text-xs"
+                              >
+                                <span className="block font-semibold text-accent">
+                                  {st}
+                                </span>
+                                <span className="mt-1 block text-[11px] text-muted">
+                                  OVR:{" "}
+                                  <strong className="text-text">
+                                    {fmtPct(row.over)}
+                                  </strong>{" "}
+                                  ({row.over.hits}/{row.over.total})
+                                </span>
+                                <span className="block text-[11px] text-muted">
+                                  UND:{" "}
+                                  <strong className="text-text">
+                                    {fmtPct(row.under)}
+                                  </strong>{" "}
+                                  ({row.under.hits}/{row.under.total})
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="border border-border bg-surface p-4 font-mono">
                   <span className="block text-[11px] text-muted">
@@ -1656,6 +1862,8 @@ export function NbaPage() {
                   })}
                 </div>
               )}
+                </>
+              )}
             </div>
           );
         })() : isLoading ? (
@@ -1737,12 +1945,23 @@ export function NbaPage() {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {displayedProps.map((prop) => {
                 const legId = `${prop.player.id}:${prop.stat}:${prop.direction}`;
+                const tDef = defenseByTeam?.[prop.player.teamAbbr];
+                const oDef = defenseByTeam?.[prop.player.opponentAbbr];
+                const paceInfo: PropPaceInfo | undefined =
+                  tDef?.pace !== undefined && oDef?.pace !== undefined
+                    ? {
+                        teamPaceRank: tDef.paceRank,
+                        oppPaceRank: oDef.paceRank,
+                        gamePace: Number(((tDef.pace + oDef.pace) / 2).toFixed(1)),
+                      }
+                    : undefined;
                 return (
                   <PropCard
                     key={prop.key}
                     prop={prop}
                     isInSlip={slipIds.has(legId)}
                     h2hDiff={latestH2hDiffByPlayerId.get(prop.player.id)}
+                    paceInfo={paceInfo}
                     onAdjustLine={handleAdjustLine}
                     onResetLine={handleResetLine}
                     onToggleSlip={handleToggleSlip}

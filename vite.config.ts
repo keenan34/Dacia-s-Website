@@ -13,6 +13,7 @@ function localApiDevPlugin(): Plugin {
         { path: "/api/nba/defense", modPath: "/api/nba/defense.ts" },
         { path: "/api/nba/h2h", modPath: "/api/nba/h2h.ts" },
         { path: "/api/nba/snapshot", modPath: "/api/nba/snapshot.ts" },
+        { path: "/api/nba/recap", modPath: "/api/nba/recap.ts" },
       ]) {
         server.middlewares.use(route.path, async (req, res) => {
           try {

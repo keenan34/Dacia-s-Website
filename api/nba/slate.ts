@@ -1228,6 +1228,8 @@ export async function buildNbaSlatePayload(
     overUnder?: number;
     spreadDetails?: string;
     spreadAbs?: number;
+    homeImpliedTotal?: number;
+    awayImpliedTotal?: number;
     homeB2B?: boolean;
     awayB2B?: boolean;
     homeOut?: string[];
@@ -1267,6 +1269,8 @@ export async function buildNbaSlatePayload(
       gameStakes?: string;
       gameTotal?: number;
       spreadAbs?: number;
+      teamImpliedTotal?: number;
+      oppImpliedTotal?: number;
     }
   >();
 
@@ -1295,6 +1299,31 @@ export async function buildNbaSlatePayload(
     } else if (spreadDetails) {
       const m = spreadDetails.match(/([+-]?\d+(?:\.\d+)?)/);
       if (m) spreadAbs = Math.abs(Number.parseFloat(m[1]));
+    }
+
+    // Derive Vegas implied team totals from O/U + spread (e.g. O/U 228.5, "BOS -6.5" -> BOS 117.5, ATL 111.0)
+    let homeImpliedTotal: number | undefined;
+    let awayImpliedTotal: number | undefined;
+    if (overUnder !== undefined) {
+      const s = spreadAbs ?? 0;
+      const favMatch = spreadDetails?.match(/^([A-Z]{2,5})\s*-/);
+      const favAbbr = favMatch?.[1]?.toUpperCase();
+      const homeAbbrUp = homeComp.team.abbreviation.toUpperCase();
+      const awayAbbrUp = awayComp.team.abbreviation.toUpperCase();
+      if (favAbbr === homeAbbrUp) {
+        homeImpliedTotal = Number(((overUnder + s) / 2).toFixed(1));
+        awayImpliedTotal = Number(((overUnder - s) / 2).toFixed(1));
+      } else if (favAbbr === awayAbbrUp) {
+        awayImpliedTotal = Number(((overUnder + s) / 2).toFixed(1));
+        homeImpliedTotal = Number(((overUnder - s) / 2).toFixed(1));
+      } else if (typeof vegas?.spread === "number" && Number.isFinite(vegas.spread)) {
+        // ESPN's numeric spread is from home team perspective (negative = home favored)
+        homeImpliedTotal = Number(((overUnder - vegas.spread) / 2).toFixed(1));
+        awayImpliedTotal = Number(((overUnder + vegas.spread) / 2).toFixed(1));
+      } else {
+        homeImpliedTotal = Number((overUnder / 2).toFixed(1));
+        awayImpliedTotal = Number((overUnder / 2).toFixed(1));
+      }
     }
 
     const homeB2B = b2bTeamIds.has(homeComp.team.id);
@@ -1328,6 +1357,8 @@ export async function buildNbaSlatePayload(
       ...(overUnder !== undefined ? { overUnder } : {}),
       ...(spreadDetails ? { spreadDetails } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
+      ...(homeImpliedTotal !== undefined ? { homeImpliedTotal } : {}),
+      ...(awayImpliedTotal !== undefined ? { awayImpliedTotal } : {}),
       ...(homeB2B ? { homeB2B } : {}),
       ...(awayB2B ? { awayB2B } : {}),
     });
@@ -1345,6 +1376,12 @@ export async function buildNbaSlatePayload(
       ...(gameStakes ? { gameStakes } : {}),
       ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
+      ...(homeImpliedTotal !== undefined
+        ? { teamImpliedTotal: homeImpliedTotal }
+        : {}),
+      ...(awayImpliedTotal !== undefined
+        ? { oppImpliedTotal: awayImpliedTotal }
+        : {}),
     });
 
     teamToGame.set(awayComp.team.id, {
@@ -1360,6 +1397,12 @@ export async function buildNbaSlatePayload(
       ...(gameStakes ? { gameStakes } : {}),
       ...(overUnder !== undefined ? { gameTotal: overUnder } : {}),
       ...(spreadAbs !== undefined ? { spreadAbs } : {}),
+      ...(awayImpliedTotal !== undefined
+        ? { teamImpliedTotal: awayImpliedTotal }
+        : {}),
+      ...(homeImpliedTotal !== undefined
+        ? { oppImpliedTotal: homeImpliedTotal }
+        : {}),
     });
   }
 
@@ -1652,6 +1695,12 @@ export async function buildNbaSlatePayload(
           : {}),
         ...(teamMeta.spreadAbs !== undefined
           ? { spreadAbs: teamMeta.spreadAbs }
+          : {}),
+        ...(teamMeta.teamImpliedTotal !== undefined
+          ? { teamImpliedTotal: teamMeta.teamImpliedTotal }
+          : {}),
+        ...(teamMeta.oppImpliedTotal !== undefined
+          ? { oppImpliedTotal: teamMeta.oppImpliedTotal }
           : {}),
         ...(teammatesOut?.length ? { teammatesOut } : {}),
         ...(returningDaysOff !== undefined ? { returningDaysOff } : {}),

@@ -37,6 +37,8 @@ export interface MatchupStatRank {
 export interface TeamDefenseProfile {
   teamAbbr: string;
   games: number;
+  pace?: number; // avg possessions per game
+  paceRank?: number; // 1 (fastest) .. 30 (slowest)
   overall: Record<NbaStatKey, MatchupStatRank>;
   byPosition: Partial<Record<NbaPosition, Record<NbaStatKey, MatchupStatRank>>>;
 }
@@ -116,6 +118,29 @@ export interface NbaH2hResponse {
   games: Record<string, Record<string, H2hRotationPlayer[]>>;
 }
 
+export interface RecapBucket {
+  hits: number;
+  total: number;
+}
+
+export interface NbaRecapResponse {
+  generatedAt: string;
+  days: Array<{
+    date: string;
+    games: number;
+    hasBookLines: boolean;
+    top10Over: RecapBucket;
+    top10Under: RecapBucket;
+  }>;
+  totals: {
+    top10Over: RecapBucket;
+    top10Under: RecapBucket;
+    smashOver: RecapBucket;
+    smashUnder: RecapBucket;
+  };
+  byStat: Record<NbaStatKey, { over: RecapBucket; under: RecapBucket }>;
+}
+
 export interface InjuryNote {
   name: string;
   status: string;
@@ -134,6 +159,8 @@ export interface NbaGameSummary {
   overUnder?: number;
   spreadDetails?: string;
   spreadAbs?: number;
+  homeImpliedTotal?: number;
+  awayImpliedTotal?: number;
   homeB2B?: boolean;
   awayB2B?: boolean;
   homeOut?: string[];
@@ -189,6 +216,8 @@ export interface NbaPlayerSlateData {
   isB2B?: boolean;
   gameTotal?: number;
   spreadAbs?: number;
+  teamImpliedTotal?: number;
+  oppImpliedTotal?: number;
   teammatesOut?: string[];
   returningDaysOff?: number;
   minutesRestriction?: string;

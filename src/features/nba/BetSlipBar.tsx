@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { analyzeSlipCorrelations } from "./slipCorrelation";
 import {
   buildDraftKingsSlipUrl,
   buildFanDuelSlipUrl,
@@ -48,6 +49,9 @@ export function BetSlipBar({
   if (legs.length === 0) return null;
 
   const anyGameStarted = legs.some((l) => l.gameState !== "pre");
+  const correlations = analyzeSlipCorrelations(legs);
+  const conflictCount = correlations.filter((c) => c.kind === "conflict").length;
+  const positiveCount = correlations.filter((c) => c.kind === "positive").length;
 
   // Only build a book's deep link when EVERY leg in the slip is matched (never half-matched)
   const fdResult = buildFanDuelSlipUrl(
@@ -145,6 +149,38 @@ export function BetSlipBar({
                     Clear all
                   </button>
                 </div>
+
+                {/* SGP Correlation & Conflict Insights */}
+                {correlations.length > 0 ? (
+                  <div className="space-y-1.5 border border-border bg-surface p-2.5 font-mono text-[11px]">
+                    {correlations.map((c) => (
+                      <div
+                        key={c.id}
+                        className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-l-2 pl-2 ${
+                          c.kind === "conflict"
+                            ? "border-[#f97316]"
+                            : "border-[#22c55e]"
+                        }`}
+                      >
+                        <span
+                          className={`text-[10px] font-semibold ${
+                            c.kind === "conflict"
+                              ? "text-[#f97316]"
+                              : "text-[#22c55e]"
+                          }`}
+                        >
+                          {c.kind === "conflict" ? "CONFLICT" : "CORR +"}
+                        </span>
+                        <span className="font-semibold text-text">
+                          {c.title}
+                        </span>
+                        <span className="text-[10px] text-muted">
+                          — {c.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
 
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {legs.map((leg) => {
@@ -247,6 +283,22 @@ export function BetSlipBar({
                 ? ` · ${isBookParlayOdds ? "" : "~"}${formatAmericanOdds(projectedSlipOdds)}`
                 : ""}
             </span>
+
+            {conflictCount > 0 ? (
+              <span
+                title="Conflicting legs in slip — tap to inspect"
+                className="shrink-0 border border-[#f97316] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f97316]"
+              >
+                {conflictCount} Clash
+              </span>
+            ) : positiveCount > 0 ? (
+              <span
+                title="Positively correlated SGP legs — tap to inspect"
+                className="shrink-0 border border-[#22c55e] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#22c55e]"
+              >
+                +{positiveCount} Corr
+              </span>
+            ) : null}
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-text">

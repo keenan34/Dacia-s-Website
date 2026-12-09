@@ -28,6 +28,8 @@ interface MatchupStatRank {
 export interface TeamDefenseProfile {
   teamAbbr: string;
   games: number;
+  pace?: number; // avg possessions per game
+  paceRank?: number; // 1 (fastest) .. 30 (slowest)
   overall: Record<StatKey, MatchupStatRank>;
   byPosition: Partial<Record<NbaPosition, Record<StatKey, MatchupStatRank>>>;
 }
@@ -116,6 +118,13 @@ function parseMadeFromSplit(raw: string | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function parseAttFromSplit(raw: string | undefined): number {
+  if (!raw) return 0;
+  const second = String(raw).split("-")[1];
+  const n = Number.parseFloat(second);
+  return Number.isFinite(n) ? n : 0;
+}
+
 function normalizePosition(raw: string | undefined): NbaPosition | null {
   const p = (raw ?? "").trim().toUpperCase();
   if (p === "G" || p === "PG" || p === "SG") return "G";
@@ -137,7 +146,12 @@ async function fetchCachedDefense(
     { apikey: key, Authorization: `Bearer ${key}` },
   );
   const payload = rows?.[0]?.payload;
-  if (payload && payload.teams && Object.keys(payload.teams).length >= 20) {
+  if (
+    payload &&
+    payload.teams &&
+    Object.keys(payload.teams).length >= 20 &&
+    Object.values(payload.teams).some((t) => typeof t.pace === "number")
+  ) {
     return payload;
   }
   return null;
@@ -286,11 +300,12 @@ export async function buildNbaDefensePayload(
     }
   }
 
-  // Accumulate allowed stats per defending team
+  // Accumulate allowed stats & pace possessions per team
   const overallAcc = new Map<
     string,
     { games: number; totals: Record<StatKey, number> }
   >();
+  const paceAcc = new Map<string, { games: number; poss: number }>();
   const posAcc = new Map<
     string,
     Partial<Record<NbaPosition, { min: number; totals: Record<StatKey, number> }>>
@@ -310,11 +325,11 @@ export async function buildNbaDefensePayload(
 
     // For each side, the OTHER team is the defending team
     const pairs = [
-      { offense: teamBlocks[0], defenseAbbr: abbr1 },
-      { offense: teamBlocks[1], defenseAbbr: abbr0 },
+      { offense: teamBlocks[0], offenseAbbr: abbr0, defenseAbbr: abbr1 },
+      { offense: teamBlocks[1], offenseAbbr: abbr1, defenseAbbr: abbr0 },
     ];
 
-    for (const { offense, defenseAbbr } of pairs) {
+    for (const { offense, offenseAbbr, defenseAbbr } of pairs) {
       const group = offense.statistics?.[0];
       const labels = (group?.labels ?? []).map((l) => l.toUpperCase());
       if (labels.length === 0) continue;
@@ -326,6 +341,10 @@ export async function buildNbaDefensePayload(
       const i3pt = labels.indexOf("3PT");
       const iStl = labels.indexOf("STL");
       const iBlk = labels.indexOf("BLK");
+      const iFg = labels.indexOf("FG");
+      const iFt = labels.indexOf("FT");
+      const iOreb = labels.indexOf("OREB");
+      const iTo = labels.indexOf("TO");
 
       const defOverall = overallAcc.get(defenseAbbr) ?? {
         games: 0,
@@ -337,10 +356,20 @@ export async function buildNbaDefensePayload(
       const defByPos = posAcc.get(defenseAbbr) ?? {};
       posAcc.set(defenseAbbr, defByPos);
 
+      let teamFga = 0;
+      let teamFta = 0;
+      let teamOreb = 0;
+      let teamTo = 0;
+
       for (const row of group?.athletes ?? []) {
         const stats = row.stats ?? [];
         const min = iMin >= 0 ? parseNum(stats[iMin]) : 0;
         if (row.didNotPlay || stats.length === 0 || min <= 0) continue;
+
+        if (iFg >= 0) teamFga += parseAttFromSplit(stats[iFg]);
+        if (iFt >= 0) teamFta += parseAttFromSplit(stats[iFt]);
+        if (iOreb >= 0) teamOreb += parseNum(stats[iOreb]);
+        if (iTo >= 0) teamTo += parseNum(stats[iTo]);
 
         const pts = iPts >= 0 ? parseNum(stats[iPts]) : 0;
         const reb = iReb >= 0 ? parseNum(stats[iReb]) : 0;
@@ -384,6 +413,14 @@ export async function buildNbaDefensePayload(
             defByPos[exactPos] = bucket;
           }
         }
+      }
+
+      const gamePoss = teamFga + 0.44 * teamFta - teamOreb + teamTo;
+      if (gamePoss > 60) {
+        const pAcc = paceAcc.get(offenseAbbr) ?? { games: 0, poss: 0 };
+        pAcc.games += 1;
+        pAcc.poss += gamePoss;
+        paceAcc.set(offenseAbbr, pAcc);
       }
     }
   }
@@ -460,6 +497,20 @@ export async function buildNbaDefensePayload(
     }
   }
 
+  // Pace rank: descending (rank 1 = fastest pace / highest possessions per game)
+  const paceRankMap = new Map<string, { pace: number; paceRank: number }>();
+  const paceEntries = allTeamAbbrs
+    .map((abbr) => {
+      const p = paceAcc.get(abbr);
+      if (!p || p.games === 0) return null;
+      return { abbr, pace: Number((p.poss / p.games).toFixed(1)) };
+    })
+    .filter((x): x is { abbr: string; pace: number } => x !== null)
+    .sort((a, b) => b.pace - a.pace);
+  paceEntries.forEach((item, idx) => {
+    paceRankMap.set(item.abbr, { pace: item.pace, paceRank: idx + 1 });
+  });
+
   const teams: Record<string, TeamDefenseProfile> = {};
   for (const abbr of allTeamAbbrs) {
     const overall = {} as Record<StatKey, MatchupStatRank>;
@@ -480,9 +531,11 @@ export async function buildNbaDefensePayload(
       byPosition[pos] = posObj;
     }
 
+    const paceInfo = paceRankMap.get(abbr);
     teams[abbr] = {
       teamAbbr: abbr,
       games: overallAcc.get(abbr)!.games,
+      ...(paceInfo ? { pace: paceInfo.pace, paceRank: paceInfo.paceRank } : {}),
       overall,
       byPosition,
     };

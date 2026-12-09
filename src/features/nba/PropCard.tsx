@@ -20,10 +20,17 @@ import {
 import { getStatValue } from "./streakEngine";
 import type { EvaluatedProp } from "./types";
 
+export interface PropPaceInfo {
+  teamPaceRank?: number;
+  oppPaceRank?: number;
+  gamePace?: number;
+}
+
 interface PropCardProps {
   prop: EvaluatedProp;
   isInSlip: boolean;
   h2hDiff?: H2hLineupDiff | null;
+  paceInfo?: PropPaceInfo;
   onAdjustLine: (key: string, nextLine: number) => void;
   onResetLine: (key: string) => void;
   onToggleSlip: (prop: EvaluatedProp) => void;
@@ -34,6 +41,7 @@ export function PropCard({
   prop,
   isInSlip,
   h2hDiff,
+  paceInfo,
   onAdjustLine,
   onResetLine,
   onToggleSlip,
@@ -250,9 +258,23 @@ export function PropCard({
 
         if (!hasAnyBadge) return null;
 
+        const avgPaceRank =
+          paceInfo?.teamPaceRank !== undefined &&
+          paceInfo?.oppPaceRank !== undefined
+            ? (paceInfo.teamPaceRank + paceInfo.oppPaceRank) / 2
+            : undefined;
+        const paceTag =
+          avgPaceRank !== undefined
+            ? avgPaceRank <= 10
+              ? "Fast Pace"
+              : avgPaceRank >= 21
+                ? "Slow Pace"
+                : null
+            : null;
         const hasMatchupOrH2h = Boolean(prop.matchup) || Boolean(h2hSummary);
         const hasContextAlerts =
           Boolean(stakesShort) ||
+          Boolean(paceTag) ||
           Boolean(player.recentTrade) ||
           hasTeamAdd ||
           hasOppAdd ||
@@ -267,6 +289,8 @@ export function PropCard({
 
         const hasMinutesSection =
           player.projMin !== undefined ||
+          player.teamImpliedTotal !== undefined ||
+          paceInfo?.gamePace !== undefined ||
           Boolean(player.gameStakes) ||
           Boolean(player.minutesRestriction) ||
           isBlowout ||
@@ -377,6 +401,18 @@ export function PropCard({
                     {stakesShort ? (
                       <span className="inline-flex items-center border-l-2 border-[#eab308] bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#eab308]">
                         {stakesShort}
+                      </span>
+                    ) : null}
+
+                    {paceTag ? (
+                      <span
+                        className={`inline-flex items-center border-l-2 bg-bg px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          paceTag === "Fast Pace"
+                            ? "border-[#22c55e] text-[#22c55e]"
+                            : "border-[#eab308] text-[#eab308]"
+                        }`}
+                      >
+                        {paceTag}
                       </span>
                     ) : null}
 
@@ -577,6 +613,38 @@ export function PropCard({
                         <strong className="text-text">Projected Min:</strong>{" "}
                         {player.projMin}m (vs {player.avgMin}m L5)
                         {player.projMinNote ? ` · ${player.projMinNote}` : ""}
+                      </div>
+                    ) : null}
+
+                    {player.teamImpliedTotal !== undefined ? (
+                      <div className="text-muted">
+                        <strong className="text-text">Implied Score:</strong>{" "}
+                        <span
+                          className={
+                            player.teamImpliedTotal >= 118
+                              ? "font-semibold text-[#22c55e]"
+                              : player.teamImpliedTotal <= 106
+                                ? "font-semibold text-[#eab308]"
+                                : "text-text"
+                          }
+                        >
+                          {player.teamAbbr} {player.teamImpliedTotal}
+                        </span>
+                        {player.oppImpliedTotal !== undefined
+                          ? ` · ${player.opponentAbbr} ${player.oppImpliedTotal}`
+                          : ""}
+                        {player.gameTotal !== undefined
+                          ? ` (O/U ${player.gameTotal})`
+                          : ""}
+                      </div>
+                    ) : null}
+
+                    {paceInfo?.gamePace !== undefined ? (
+                      <div className="text-muted">
+                        <strong className="text-text">Tempo / Pace:</strong>{" "}
+                        {paceInfo.gamePace} poss/g (
+                        {player.teamAbbr} #{paceInfo.teamPaceRank ?? "—"} ·{" "}
+                        {player.opponentAbbr} #{paceInfo.oppPaceRank ?? "—"})
                       </div>
                     ) : null}
 
