@@ -182,7 +182,7 @@ describe("NBA streakEngine", () => {
       defenseByTeam,
     });
     expect(overSmash?.grade).toBe("smash");
-    expect(overSmash?.scoreDelta).toBe(8);
+    expect(overSmash?.scoreDelta).toBe(11);
     expect(overSmash?.headline).toBe("vs #29 G PTS");
 
     const underTough = evaluateMatchup({
@@ -193,7 +193,7 @@ describe("NBA streakEngine", () => {
       defenseByTeam,
     });
     expect(underTough?.grade).toBe("tough");
-    expect(underTough?.scoreDelta).toBe(-6);
+    expect(underTough?.scoreDelta).toBe(-8);
 
     const underSmash = evaluateMatchup({
       opponentAbbr: "BOS",

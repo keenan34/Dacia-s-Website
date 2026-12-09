@@ -626,7 +626,7 @@ export function PropCard({
                           yesterday)
                         </span>
                         <span className="shrink-0 font-semibold text-muted">
-                          {direction === "over" ? "-2.5 score" : "+1.5 score"}
+                          {direction === "over" ? "-1 score" : "+0.5 score"}
                         </span>
                       </div>
                     ) : null}

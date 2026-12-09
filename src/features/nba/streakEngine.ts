@@ -66,11 +66,11 @@ export function evaluateMatchup(input: {
 
   const scoreDelta =
     grade === "smash"
-      ? 8
+      ? 11
       : grade === "good"
-        ? 3.5
+        ? 5
         : grade === "tough"
-          ? -6
+          ? -8
           : 0;
 
   // Pick the punchiest label: prefer Position DvP when notable or available
@@ -227,10 +227,12 @@ export function evaluateProp(input: {
     defenseByTeam,
   });
 
-  // Directional context nudges for signals that genuinely skew L10 averages:
+  // Directional context nudges (calibrated from 7-day backtest):
+  // - Matchup Smash/Good/Tough: +11 / +5 / -8 (strongest predictor: 17% spread)
   // - Minutes restriction: -5 Over / +3 Under
   // - Blowout (11+ spread): -4 Over / +2.5 Under
-  // - Back-to-back (0 days rest): -2.5 Over / +1.5 Under
+  // - Back-to-back (0 days rest): -1 Over / +0.5 Under
+  // - Home Over / Road Under split: +1.5 / -1.5 (+4.1% Home Over, +3.4% Road Under)
   // - Core teammate returning tonight: -3 Over / +2 Under
   const minCapDelta = player.minutesRestriction
     ? direction === "over"
@@ -243,7 +245,15 @@ export function evaluateProp(input: {
         ? -4
         : 2.5
       : 0;
-  const b2bDelta = player.isB2B ? (direction === "over" ? -2.5 : 1.5) : 0;
+  const b2bDelta = player.isB2B ? (direction === "over" ? -1 : 0.5) : 0;
+  const venueDelta =
+    direction === "over"
+      ? player.isHome
+        ? 1.5
+        : -1.5
+      : player.isHome
+        ? -1.5
+        : 1.5;
   const teamRetDelta =
     player.teammatesReturning && player.teammatesReturning.length > 0
       ? direction === "over"
@@ -278,6 +288,7 @@ export function evaluateProp(input: {
       minCapDelta +
       blowoutDelta +
       b2bDelta +
+      venueDelta +
       teamRetDelta +
       stakesDelta +
       teamTradeDelta

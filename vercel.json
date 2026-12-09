@@ -1,4 +1,14 @@
 {
+  "crons": [
+    {
+      "path": "/api/nba/snapshot?slot=weekday",
+      "schedule": "50 23 * * 1-5"
+    },
+    {
+      "path": "/api/nba/snapshot?slot=weekend",
+      "schedule": "50 17 * * 0,6"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/|assets/|data/|favicon|apple-touch-icon|icon-512|og-image|site\\.webmanifest).*)",
