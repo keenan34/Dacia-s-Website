@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/features/auth/AuthContext";
 import { BetSlipBar } from "@/features/nba/BetSlipBar";
 import {
@@ -126,32 +126,36 @@ export function NbaPage() {
     loadLocalTrackedSlips(),
   );
 
-  // Sync tracked slips with the signed-in user's Supabase account (auto-uploads any unsynced local slips)
+  // Sync tracked slips with Supabase as the single source of truth so deletes on one device remove them everywhere
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    void fetchTrackedSlips(userId).then((remote) => {
-      if (cancelled || !remote) return;
-      const remoteIds = new Set(remote.map((s) => s.id));
-      const local = loadLocalTrackedSlips();
-      const missingRemote = local.filter((s) => !remoteIds.has(s.id));
-      for (const s of missingRemote) {
-        void upsertTrackedSlip(userId, s);
-      }
 
-      const byId = new Map<string, TrackedSlip>();
-      for (const s of local) byId.set(s.id, s);
-      for (const s of remote) byId.set(s.id, s);
-      const merged = Array.from(byId.values()).sort((a, b) =>
+    async function pullFromSupabase() {
+      const remote = await fetchTrackedSlips(userId!);
+      if (cancelled || !remote) return;
+      const sorted = [...remote].sort((a, b) =>
         b.createdAt.localeCompare(a.createdAt),
       );
-      saveLocalTrackedSlips(merged);
-      setTrackedSlips(merged);
-    });
+      saveLocalTrackedSlips(sorted);
+      setTrackedSlips(sorted);
+    }
+
+    void pullFromSupabase();
+
+    function onFocusOrVisible() {
+      if (document.visibilityState === "visible") {
+        void pullFromSupabase();
+      }
+    }
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
-  }, [userId]);
+  }, [userId, view]);
 
   useEffect(() => {
     saveLocalTrackedSlips(trackedSlips);
@@ -541,50 +545,127 @@ export function NbaPage() {
     [playersById, slip],
   );
 
-  // Auto-grade tracked slips for the currently loaded slate when final box scores arrive
-  useEffect(() => {
-    if (rawPlayers.length === 0) return;
-    const byId = new Map(rawPlayers.map((p) => [p.id, p]));
-    let anyChanged = false;
-    const updatedToSync: TrackedSlip[] = [];
+  // Auto-grade pending tracked slips across both the active slate AND any prior dates (e.g. yesterday's slips)
+  const fetchedGradingDatesRef = useRef<Set<string>>(new Set());
 
-    setTrackedSlips((prev) => {
-      const next = prev.map((ts) => {
-        if (ts.slateDate !== selectedIsoDate) return ts;
+  useEffect(() => {
+    const todayIso = getCentralTodayIso();
+    const pendingSlips = trackedSlips.filter(
+      (ts) =>
+        ts.slateDate <= todayIso &&
+        ts.legs.some((l) => !l.grade || l.grade === "pending"),
+    );
+    if (pendingSlips.length === 0) return;
+
+    function gradeAgainstSlate(
+      slips: TrackedSlip[],
+      slateDate: string,
+      slate: NbaSlateResponse,
+    ): TrackedSlip[] {
+      const byId = new Map(slate.players.map((p) => [p.id, p]));
+      const finishedTeams = new Set<string>();
+      for (const g of slate.games) {
+        if (g.state === "post") {
+          finishedTeams.add(g.home.abbr.toUpperCase());
+          finishedTeams.add(g.away.abbr.toUpperCase());
+        }
+      }
+
+      const changed: TrackedSlip[] = [];
+      for (const ts of slips) {
+        if (ts.slateDate !== slateDate) continue;
         let slipChanged = false;
         const nextLegs = ts.legs.map((leg) => {
           if (leg.grade && leg.grade !== "pending") return leg;
           const p = byId.get(leg.playerId);
           const tr = p?.todayResult;
-          if (!tr) return leg;
+          if (tr) {
+            slipChanged = true;
+            if (tr.didNotPlay || tr.min <= 0) {
+              return { ...leg, grade: "dnp" as const, actualValue: 0 };
+            }
+            const val = getStatValue(tr, leg.stat);
+            const hit =
+              leg.direction === "over" ? val > leg.line : val < leg.line;
+            return {
+              ...leg,
+              grade: (hit ? "hit" : "miss") as "hit" | "miss",
+              actualValue: val,
+            };
+          }
 
-          slipChanged = true;
-          if (tr.didNotPlay || tr.min <= 0) {
+          // If the player's team finished their game on that slate date and the player wasn't in active box scores, they DNP'd (Out)
+          if (finishedTeams.has(leg.teamAbbr.toUpperCase())) {
+            slipChanged = true;
             return { ...leg, grade: "dnp" as const, actualValue: 0 };
           }
-          const val = getStatValue(tr, leg.stat);
-          const hit = leg.direction === "over" ? val > leg.line : val < leg.line;
-          return {
-            ...leg,
-            grade: (hit ? "hit" : "miss") as "hit" | "miss",
-            actualValue: val,
-          };
+          return leg;
         });
-        if (!slipChanged) return ts;
-        anyChanged = true;
-        const updatedSlip = { ...ts, legs: nextLegs };
-        updatedToSync.push(updatedSlip);
-        return updatedSlip;
-      });
-      return anyChanged ? next : prev;
-    });
 
-    if (userId) {
-      for (const s of updatedToSync) {
-        void upsertTrackedSlip(userId, s);
+        if (slipChanged) {
+          changed.push({ ...ts, legs: nextLegs });
+        }
+      }
+      return changed;
+    }
+
+    function applyGradedSlips(changed: TrackedSlip[]) {
+      if (changed.length === 0) return;
+      const bySlipId = new Map(changed.map((s) => [s.id, s]));
+      setTrackedSlips((prev) => prev.map((s) => bySlipId.get(s.id) ?? s));
+      if (userId) {
+        for (const s of changed) {
+          void upsertTrackedSlip(userId, s);
+        }
       }
     }
-  }, [rawPlayers, selectedIsoDate, userId]);
+
+    // 1. Grade any pending slips matching the currently loaded slate immediately
+    if (data && data.games.some((g) => g.state === "post")) {
+      const gradedCurrent = gradeAgainstSlate(
+        pendingSlips,
+        selectedIsoDate,
+        data,
+      );
+      if (gradedCurrent.length > 0) {
+        applyGradedSlips(gradedCurrent);
+      }
+    }
+
+    // 2. Fetch final box scores for any older pending slate dates (e.g. yesterday) automatically
+    const otherDates = Array.from(
+      new Set(
+        pendingSlips
+          .map((ts) => ts.slateDate)
+          .filter(
+            (d) =>
+              d !== selectedIsoDate && !fetchedGradingDatesRef.current.has(d),
+          ),
+      ),
+    ).slice(0, 5);
+
+    if (otherDates.length === 0) return;
+
+    let cancelled = false;
+    for (const d of otherDates) {
+      fetchedGradingDatesRef.current.add(d);
+      void fetchNbaSlate(d)
+        .then((pastSlate) => {
+          if (cancelled || !pastSlate) return;
+          const gradedPast = gradeAgainstSlate(pendingSlips, d, pastSlate);
+          if (gradedPast.length > 0) {
+            applyGradedSlips(gradedPast);
+          }
+        })
+        .catch(() => {
+          // Non-fatal if past slate fetch fails
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data, selectedIsoDate, trackedSlips, userId]);
 
   function handleTrackSlip(projectedOdds: number | null) {
     if (enrichedSlip.length === 0) return;
