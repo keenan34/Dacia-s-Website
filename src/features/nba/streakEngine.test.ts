@@ -328,5 +328,46 @@ describe("NBA streakEngine", () => {
       booksOnly: false,
     });
     expect(stlAll.map((p) => p.player.id)).toEqual(["offered", "unoffered"]);
+
+    // Direction-aware Books Only: if only Over is offered on FD/DK (no Under), hide it on Unders
+    const overOnlyStl: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "over-only",
+      bookLines: { STL: 0.5 },
+      bookMatches: {
+        STL: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "o1", line: 0.5, odds: -120 },
+          },
+        },
+      },
+    };
+    const bothSidesStl: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "both-sides",
+      bookLines: { STL: 1.5 },
+      bookMatches: {
+        STL: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "o2", line: 1.5, odds: 110 },
+          },
+          under: {
+            draftkings: { eventId: "1", outcomeId: "u2", line: 1.5, odds: -140 },
+          },
+        },
+      },
+    };
+
+    const stlUnders = rankHottestProps({
+      players: [overOnlyStl, bothSidesStl],
+      direction: "under",
+      statFilter: "STL",
+      gameFilter: "ALL",
+      minL5Hits: 0,
+      search: "",
+      customLines: {},
+      booksOnly: true,
+    });
+    expect(stlUnders.map((p) => p.player.id)).toEqual(["both-sides"]);
   });
 });

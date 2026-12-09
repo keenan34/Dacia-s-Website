@@ -386,6 +386,12 @@ export function rankHottestProps(input: {
     statFilter === "ALL" ? NBA_STATS : [statFilter];
 
   const results: EvaluatedProp[] = [];
+  const anyBookMatches = players.some(
+    (p) =>
+      (p.gameState ?? "pre") === "pre" &&
+      p.bookMatches &&
+      Object.keys(p.bookMatches).length > 0,
+  );
 
   for (const player of players) {
     if (player.logs.length < 3) continue;
@@ -417,15 +423,21 @@ export function rankHottestProps(input: {
         defenseByTeam,
       });
 
-      // When Books Only is active on upcoming games, hide un-offered Avg baseline props
+      // When Books Only is active on upcoming games, require a live sportsbook line
+      // AND (when FD/DK directional matches exist on the slate) require that exact side (Over or Under) to be offered
       if (
         booksOnly &&
         !q &&
         (player.gameState ?? "pre") === "pre" &&
-        !evaluated.isLiveBookLine &&
         !evaluated.isCustomLine
       ) {
-        continue;
+        if (!evaluated.isLiveBookLine) continue;
+        if (anyBookMatches) {
+          const dirMatch = player.bookMatches?.[stat]?.[direction];
+          if (!dirMatch?.fanduel && !dirMatch?.draftkings) {
+            continue;
+          }
+        }
       }
 
       // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed
