@@ -369,5 +369,46 @@ describe("NBA streakEngine", () => {
       booksOnly: true,
     });
     expect(stlUnders.map((p) => p.player.id)).toEqual(["both-sides"]);
+
+    // maxFavoriteOdds: -300 excludes -400 heavy juice while keeping -300 and +110
+    const heavyJuice: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "heavy-juice",
+      bookLines: { STL: 0.5 },
+      bookMatches: {
+        STL: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "o3", line: 0.5, odds: -400 },
+          },
+        },
+      },
+    };
+    const rightAtCap: NbaPlayerSlateData = {
+      ...hotPlayer,
+      id: "at-cap",
+      bookLines: { STL: 0.5 },
+      bookMatches: {
+        STL: {
+          over: {
+            draftkings: { eventId: "1", outcomeId: "o4", line: 0.5, odds: -300 },
+          },
+        },
+      },
+    };
+    const capped = rankHottestProps({
+      players: [heavyJuice, rightAtCap, bothSidesStl],
+      direction: "over",
+      statFilter: "STL",
+      gameFilter: "ALL",
+      minL5Hits: 0,
+      search: "",
+      customLines: {},
+      booksOnly: true,
+      maxFavoriteOdds: -300,
+    });
+    expect(capped.map((p) => p.player.id).sort()).toEqual([
+      "at-cap",
+      "both-sides",
+    ]);
   });
 });

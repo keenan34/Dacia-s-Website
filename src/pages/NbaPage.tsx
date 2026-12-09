@@ -435,6 +435,7 @@ export function NbaPage() {
       sortBy,
       hideRedFlags: isSearching ? false : hideRedFlags,
       booksOnly: isSearching ? false : booksOnly && hasAnyLiveBookLines,
+      maxFavoriteOdds: isSearching ? undefined : -300,
     });
   }, [
     activeGameIdForTab,

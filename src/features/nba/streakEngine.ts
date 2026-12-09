@@ -297,14 +297,19 @@ export function evaluateProp(input: {
 
   // Compute +Edge vs live sportsbook implied probability when a matching book price exists
   const bookMatch = player.bookMatches?.[stat]?.[direction];
-  const matchedBookOdds =
-    (bookMatch?.draftkings &&
-    Math.abs(bookMatch.draftkings.line - line) <= 0.001
+  const dkOdds =
+    bookMatch?.draftkings && Math.abs(bookMatch.draftkings.line - line) <= 0.001
       ? bookMatch.draftkings.odds
-      : undefined) ??
-    (bookMatch?.fanduel && Math.abs(bookMatch.fanduel.line - line) <= 0.001
+      : undefined;
+  const fdOdds =
+    bookMatch?.fanduel && Math.abs(bookMatch.fanduel.line - line) <= 0.001
       ? bookMatch.fanduel.odds
-      : undefined);
+      : undefined;
+  // Prefer the best (least juiced / highest) available American odds across DK & FD
+  const matchedBookOdds =
+    dkOdds !== undefined && fdOdds !== undefined
+      ? Math.max(dkOdds, fdOdds)
+      : (dkOdds ?? fdOdds);
 
   const edgePct =
     matchedBookOdds !== undefined
@@ -356,6 +361,7 @@ export function evaluateProp(input: {
     avgMarginL5,
     heatingUp,
     hotScore,
+    ...(matchedBookOdds !== undefined ? { bookOdds: matchedBookOdds } : {}),
     ...(edgePct !== undefined ? { edgePct } : {}),
     ...(matchup ? { matchup } : {}),
     ...(todayOutcome ? { todayOutcome } : {}),
@@ -376,6 +382,7 @@ export function rankHottestProps(input: {
   sortBy?: PropSortMode;
   hideRedFlags?: boolean;
   booksOnly?: boolean;
+  maxFavoriteOdds?: number; // e.g. -300 hides heavy juice worse than -300 (-310, -400, etc.)
 }): EvaluatedProp[] {
   const {
     players,
@@ -390,6 +397,7 @@ export function rankHottestProps(input: {
     sortBy = "hot",
     hideRedFlags = false,
     booksOnly = false,
+    maxFavoriteOdds,
   } = input;
 
   const q = search.trim().toLowerCase();
@@ -449,6 +457,17 @@ export function rankHottestProps(input: {
             continue;
           }
         }
+      }
+
+      // Filter out heavily juiced favorites worse than maxFavoriteOdds (e.g. -350 / -400 when max is -300)
+      if (
+        maxFavoriteOdds !== undefined &&
+        !q &&
+        !evaluated.isCustomLine &&
+        evaluated.bookOdds !== undefined &&
+        evaluated.bookOdds < maxFavoriteOdds
+      ) {
+        continue;
       }
 
       // Skip trivial 0.5 lines for low-volume 3PM / defensive stats in the broad Hottest feed

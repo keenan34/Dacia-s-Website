@@ -302,6 +302,7 @@ export interface EvaluatedProp {
   avgMarginL5: number;
   heatingUp: boolean; // L5 avg > L10 avg (for over) or < (for under)
   hotScore: number;
+  bookOdds?: number; // best available live American odds matching `line`
   edgePct?: number; // model prob minus book implied prob (percentage points)
   matchup?: MatchupInsight;
   todayOutcome?: {
