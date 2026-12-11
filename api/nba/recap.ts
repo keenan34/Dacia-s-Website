@@ -3,7 +3,7 @@ import {
   rankHottestProps,
 } from "../../src/features/nba/streakEngine.ts";
 import {
-  NBA_STATS,
+  CORE_NBA_STATS,
   type NbaPlayerSlateData,
   type NbaRecapResponse,
   type NbaStatKey,
@@ -58,7 +58,7 @@ export async function buildNbaRecapPayload(daysBack = 5): Promise<NbaRecapRespon
     smashUnder: { hits: 0, total: 0 },
   };
   const byStat = {} as Record<NbaStatKey, { over: RecapBucket; under: RecapBucket }>;
-  for (const st of NBA_STATS) {
+  for (const st of CORE_NBA_STATS) {
     byStat[st] = { over: { hits: 0, total: 0 }, under: { hits: 0, total: 0 } };
   }
 

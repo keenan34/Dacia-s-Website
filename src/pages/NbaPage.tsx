@@ -49,6 +49,7 @@ import {
   upsertTrackedSlip,
 } from "@/features/nba/trackerSync";
 import {
+  CORE_NBA_STATS,
   NBA_STATS,
   type EvaluatedProp,
   type MatchupFilter,
@@ -130,7 +131,7 @@ async function fetchNbaRecap(
     NbaStatKey,
     { over: RecapBucket; under: RecapBucket }
   >;
-  for (const st of NBA_STATS) {
+  for (const st of CORE_NBA_STATS) {
     byStat[st] = { over: { hits: 0, total: 0 }, under: { hits: 0, total: 0 } };
   }
 
@@ -1745,8 +1746,8 @@ export function NbaPage() {
                         <p className="mb-3 font-mono text-xs font-semibold text-text">
                           Hit Rate by Stat (L5 Days · 4/5+ Pool)
                         </p>
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                          {NBA_STATS.map((st) => {
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                          {CORE_NBA_STATS.map((st) => {
                             const row = recapData.byStat[st];
                             return (
                               <div

@@ -10,12 +10,20 @@ export type NbaStatKey =
   | "BLK"
   | "STL+BLK";
 
-export const NBA_STATS: NbaStatKey[] = [
+/** Core two-way markets included in the default ALL feed and Model Recap. */
+export const CORE_NBA_STATS: NbaStatKey[] = [
   "PTS",
   "REB",
   "AST",
   "3PM",
   "PRA",
+];
+
+/** All selectable stat tabs (STL & BLK are opt-in tabs so they never skew ALL/Unders). */
+export const NBA_STATS: NbaStatKey[] = [
+  ...CORE_NBA_STATS,
+  "STL",
+  "BLK",
 ];
 
 export type PropDirection = "over" | "under";

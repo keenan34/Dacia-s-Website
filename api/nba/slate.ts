@@ -362,7 +362,7 @@ const MARKET_KEY_MAP: Record<string, BookStatKey> = {
 };
 
 const REQUESTED_MARKETS =
-  "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists";
+  "player_points,player_rebounds,player_assists,player_threes,player_points_rebounds_assists,player_steals,player_blocks";
 
 function mergeEventOddsIntoMap(
   odds: OddsEventPayload | null,

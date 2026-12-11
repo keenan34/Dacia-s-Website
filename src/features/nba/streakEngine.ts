@@ -1,6 +1,6 @@
 import { computeValueEdge } from "./sportsbookLinks";
 import {
-  NBA_STATS,
+  CORE_NBA_STATS,
   type EvaluatedProp,
   type MatchupFilter,
   type MatchupInsight,
@@ -402,7 +402,7 @@ export function rankHottestProps(input: {
 
   const q = search.trim().toLowerCase();
   const statsToEval: NbaStatKey[] =
-    statFilter === "ALL" ? NBA_STATS : [statFilter];
+    statFilter === "ALL" ? CORE_NBA_STATS : [statFilter];
   const directionsToEval: PropDirection[] =
     direction === "ALL" ? ["over", "under"] : [direction];
 
