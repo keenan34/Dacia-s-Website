@@ -109,6 +109,7 @@ export function ModelRecapView({
   const [booksOnly, setBooksOnly] = useState<boolean>(false);
   const [hideRedFlags, setHideRedFlags] = useState<boolean>(false);
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
+  const [expandedTab, setExpandedTab] = useState<"all" | "over" | "under">("all");
 
   const anySlateHasBookLines = useMemo(
     () => Boolean(slates?.some((s) => s.hasBookLines)),
@@ -176,7 +177,9 @@ export function ModelRecapView({
       top10All: ExtendedBucket;
       top10Over: ExtendedBucket;
       top10Under: ExtendedBucket;
-      topPicks: EvaluatedProp[];
+      topPicksAll: EvaluatedProp[];
+      topPicksOver: EvaluatedProp[];
+      topPicksUnder: EvaluatedProp[];
     }> = [];
 
     const allTopPicks: Array<{ date: string; prop: EvaluatedProp; margin: number }> = [];
@@ -260,6 +263,8 @@ export function ModelRecapView({
       }
 
       // Separate Over & Under Top-10 benchmarks per day
+      let topPicksOver: EvaluatedProp[] = [];
+      let topPicksUnder: EvaluatedProp[] = [];
       for (const dir of ["over", "under"] as PropDirection[]) {
         const dirRanked =
           sideFilter === dir
@@ -278,7 +283,11 @@ export function ModelRecapView({
                 booksOnly: applyBooks,
               }).filter((p) => p.todayOutcome && !p.todayOutcome.didNotPlay);
 
-        for (const p of dirRanked.slice(0, 10)) {
+        const slice = dirRanked.slice(0, 10);
+        if (dir === "over") topPicksOver = slice;
+        else topPicksUnder = slice;
+
+        for (const p of slice) {
           if (dir === "over") {
             addToBucket(dayTop10Over, p);
             addToBucket(top10Over, p);
@@ -297,7 +306,9 @@ export function ModelRecapView({
         top10All: dayTop10All,
         top10Over: dayTop10Over,
         top10Under: dayTop10Under,
-        topPicks: dayTop10,
+        topPicksAll: dayTop10,
+        topPicksOver,
+        topPicksUnder,
       });
     }
 
@@ -794,7 +805,19 @@ export function ModelRecapView({
                         {d.pool.hits}/{d.pool.total} ({fmtPct(d.pool)})
                       </strong>
                     </span>
-                    <span className="text-muted">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedDate(d.date);
+                        setExpandedTab("over");
+                      }}
+                      className={`cursor-pointer border px-2 py-0.5 transition-colors ${
+                        isOpen && expandedTab === "over"
+                          ? "border-[#22c55e] bg-bg text-text"
+                          : "border-transparent text-muted hover:border-border hover:bg-bg"
+                      }`}
+                    >
                       Top-10 OVR:{" "}
                       <strong
                         className={pctColor(
@@ -804,8 +827,20 @@ export function ModelRecapView({
                       >
                         {d.top10Over.hits}/{d.top10Over.total}
                       </strong>
-                    </span>
-                    <span className="text-muted">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedDate(d.date);
+                        setExpandedTab("under");
+                      }}
+                      className={`cursor-pointer border px-2 py-0.5 transition-colors ${
+                        isOpen && expandedTab === "under"
+                          ? "border-[#06b6d4] bg-bg text-text"
+                          : "border-transparent text-muted hover:border-border hover:bg-bg"
+                      }`}
+                    >
                       Top-10 UND:{" "}
                       <strong
                         className={pctColor(
@@ -815,7 +850,7 @@ export function ModelRecapView({
                       >
                         {d.top10Under.hits}/{d.top10Under.total}
                       </strong>
-                    </span>
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -830,17 +865,52 @@ export function ModelRecapView({
                   </div>
                 </div>
 
-                {isOpen ? (
+                {isOpen ? (() => {
+                  const activePicks =
+                    expandedTab === "over"
+                      ? d.topPicksOver
+                      : expandedTab === "under"
+                        ? d.topPicksUnder
+                        : d.topPicksAll;
+                  return (
                   <div className="border-t border-border bg-bg px-4 py-3">
-                    <p className="mb-2 text-[11px] text-muted">
-                      Top {d.topPicks.length} Ranked Picks ({sideFilter === "ALL" ? "Both Sides" : sideFilter.toUpperCase()} · sorted by {sortBy === "edge" ? "Best Edge" : "Hot Score"})
-                    </p>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex border border-border bg-surface">
+                        {(
+                          [
+                            { id: "all", label: `Combined (${d.topPicksAll.length})` },
+                            { id: "over", label: `Top 10 Overs (${d.top10Over.hits}/${d.top10Over.total})` },
+                            { id: "under", label: `Top 10 Unders (${d.top10Under.hits}/${d.top10Under.total})` },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setExpandedTab(tab.id)}
+                            className={`h-7 cursor-pointer border-r border-border px-2.5 text-[11px] transition-colors last:border-r-0 ${
+                              expandedTab === tab.id
+                                ? tab.id === "over"
+                                  ? "bg-[#22c55e] font-semibold text-bg"
+                                  : tab.id === "under"
+                                    ? "bg-[#06b6d4] font-semibold text-bg"
+                                    : "bg-text font-semibold text-bg"
+                                : "text-muted hover:text-text"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-muted">
+                        Sorted by {sortBy === "edge" ? "Best Edge" : "Hot Score"}
+                      </span>
+                    </div>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {d.topPicks.map((p, idx) => {
+                      {activePicks.map((p, idx) => {
                         const hit = p.todayOutcome?.status === "hit";
                         return (
                           <div
-                            key={`${d.date}-${p.key}-${p.direction}`}
+                            key={`${d.date}-${expandedTab}-${p.key}-${p.direction}`}
                             className="flex items-center justify-between gap-2 border border-border bg-surface px-3 py-2"
                           >
                             <div className="min-w-0">
@@ -873,7 +943,8 @@ export function ModelRecapView({
                       })}
                     </div>
                   </div>
-                ) : null}
+                  );
+                })() : null}
               </div>
             );
           })}
