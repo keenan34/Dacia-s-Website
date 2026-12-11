@@ -19,6 +19,10 @@ import {
   fetchH2hLineups,
   type H2hLineupDiff,
 } from "@/features/nba/h2hLineup";
+import {
+  ModelRecapView,
+  type RecapDaySlate,
+} from "@/features/nba/ModelRecapView";
 import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard, type PropPaceInfo } from "@/features/nba/PropCard";
 import {
@@ -49,20 +53,16 @@ import {
   upsertTrackedSlip,
 } from "@/features/nba/trackerSync";
 import {
-  CORE_NBA_STATS,
   NBA_STATS,
   type EvaluatedProp,
   type MatchupFilter,
   type NbaDefenseResponse,
-  type NbaRecapResponse,
   type NbaSlateResponse,
   type NbaStatKey,
   type PropDirection,
   type PropDirectionFilter,
   type PropSortMode,
-  type RecapBucket,
   type SlipLeg,
-  type TeamDefenseProfile,
   type TrackedSlip,
 } from "@/features/nba/types";
 
@@ -100,41 +100,18 @@ async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
   return (await res.json()) as NbaDefenseResponse;
 }
 
-async function fetchNbaRecap(
-  cachedDefense?: Record<string, TeamDefenseProfile>,
-): Promise<NbaRecapResponse> {
+async function fetchRecapSlates(): Promise<RecapDaySlate[]> {
   const todayIso = getCentralTodayIso();
   const targetIsos = [1, 2, 3, 4, 5].map((i) => shiftIsoDate(todayIso, -i));
 
-  const [defenseByTeam, settledSlates] = await Promise.all([
-    cachedDefense
-      ? Promise.resolve(cachedDefense)
-      : fetchNbaDefense()
-          .then((d) => d?.teams)
-          .catch(() => undefined),
-    Promise.allSettled(
-      targetIsos.map(async (iso) => ({
-        iso,
-        slate: await fetchNbaSlate(iso),
-      })),
-    ),
-  ]);
+  const settledSlates = await Promise.allSettled(
+    targetIsos.map(async (iso) => ({
+      iso,
+      slate: await fetchNbaSlate(iso),
+    })),
+  );
 
-  const days: NbaRecapResponse["days"] = [];
-  const totals: NbaRecapResponse["totals"] = {
-    top10Over: { hits: 0, total: 0 },
-    top10Under: { hits: 0, total: 0 },
-    smashOver: { hits: 0, total: 0 },
-    smashUnder: { hits: 0, total: 0 },
-  };
-  const byStat = {} as Record<
-    NbaStatKey,
-    { over: RecapBucket; under: RecapBucket }
-  >;
-  for (const st of CORE_NBA_STATS) {
-    byStat[st] = { over: { hits: 0, total: 0 }, under: { hits: 0, total: 0 } };
-  }
-
+  const days: RecapDaySlate[] = [];
   for (const res of settledSlates) {
     if (res.status !== "fulfilled") continue;
     const { iso, slate } = res.value;
@@ -156,72 +133,22 @@ async function fetchNbaRecap(
       return p;
     });
 
-    const top10Over: RecapBucket = { hits: 0, total: 0 };
-    const top10Under: RecapBucket = { hits: 0, total: 0 };
-
-    for (const direction of ["over", "under"] as PropDirection[]) {
-      const ranked = rankHottestProps({
-        players,
-        direction,
-        statFilter: "ALL",
-        gameFilter: "ALL",
-        minL5Hits: 4,
-        search: "",
-        customLines: {},
-        defenseByTeam,
-      }).filter((p) => p.todayOutcome && !p.todayOutcome.didNotPlay);
-
-      for (const p of ranked.slice(0, 10)) {
-        const hit = p.todayOutcome!.status === "hit";
-        const dayBucket = direction === "over" ? top10Over : top10Under;
-        const totBucket =
-          direction === "over" ? totals.top10Over : totals.top10Under;
-        dayBucket.total += 1;
-        totBucket.total += 1;
-        if (hit) {
-          dayBucket.hits += 1;
-          totBucket.hits += 1;
-        }
-      }
-
-      for (const p of ranked) {
-        const hit = p.todayOutcome!.status === "hit";
-        const stBucket = byStat[p.stat][direction];
-        stBucket.total += 1;
-        if (hit) stBucket.hits += 1;
-
-        if (p.matchup?.grade === "smash") {
-          const sm =
-            direction === "over" ? totals.smashOver : totals.smashUnder;
-          sm.total += 1;
-          if (hit) sm.hits += 1;
-        }
-      }
-    }
-
     days.push({
       date: iso,
       games: finishedGames,
       hasBookLines,
-      top10Over,
-      top10Under,
+      players,
     });
   }
 
-  return {
-    generatedAt: new Date().toISOString(),
-    days,
-    totals,
-    byStat,
-  };
+  return days;
 }
 
 export function NbaPage() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [selectedIsoDate, setSelectedIsoDate] = useState(getCentralTodayIso);
-  const [view, setView] = useState<"hot" | "games" | "tracked">("hot");
-  const [trackedSubTab, setTrackedSubTab] = useState<"slips" | "recap">("slips");
+  const [view, setView] = useState<"hot" | "games" | "tracked" | "recap">("hot");
   const [directionFilter, setDirectionFilter] =
     useState<PropDirectionFilter>("ALL");
   const [statFilter, setStatFilter] = useState<NbaStatKey | "ALL">("ALL");
@@ -340,11 +267,11 @@ export function NbaPage() {
 
   const defenseByTeam = defenseData?.teams;
 
-  // Lazy-fetch 5-day Model Recap only when user opens Tracked -> Model Recap
-  const { data: recapData, isLoading: recapLoading } = useQuery({
-    queryKey: ["nba", "recap"],
-    queryFn: () => fetchNbaRecap(defenseByTeam),
-    enabled: view === "tracked" && trackedSubTab === "recap",
+  // Lazy-fetch last 5 finished slates only when user opens Model Recap tab
+  const { data: recapSlates, isLoading: recapLoading } = useQuery({
+    queryKey: ["nba", "recap-slates"],
+    queryFn: fetchRecapSlates,
+    enabled: view === "recap",
     staleTime: 60 * 60_000,
     retry: false,
   });
@@ -943,7 +870,7 @@ export function NbaPage() {
       >
         {/* View mode tabs */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid grid-cols-3 border border-border bg-surface sm:inline-grid">
+          <div className="grid grid-cols-2 border border-border bg-surface sm:inline-grid sm:grid-cols-4">
             {(
               [
                 { id: "hot", label: "Hottest Today" },
@@ -952,6 +879,7 @@ export function NbaPage() {
                   id: "tracked",
                   label: `Tracked (${trackedSlips.length})`,
                 },
+                { id: "recap", label: "Model Recap" },
               ] as const
             ).map((tab) => {
               const active = view === tab.id;
@@ -979,7 +907,7 @@ export function NbaPage() {
         </div>
 
         {/* Game strip with official NBA team logos */}
-        {games.length > 0 ? (
+        {games.length > 0 && view !== "recap" ? (
           <div className="flex gap-2.5 overflow-x-auto pb-1">
             {view === "hot" ? (
               <button
@@ -1085,8 +1013,8 @@ export function NbaPage() {
           </div>
         ) : null}
 
-        {/* Filter bar (hidden on Tracked tab) */}
-        {view !== "tracked" ? (
+        {/* Filter bar (hidden on Tracked & Model Recap tabs) */}
+        {view !== "tracked" && view !== "recap" ? (
         <div className="space-y-3 border border-border bg-surface p-3 sm:p-4">
           {/* Row 1: Search + Stat strip */}
           <div className="flex flex-col gap-2.5 lg:flex-row-reverse lg:items-center lg:justify-between">
@@ -1599,8 +1527,18 @@ export function NbaPage() {
           );
         })() : null}
 
-        {/* Results / Tracked Slips View */}
-        {view === "tracked" ? (() => {
+        {/* Model Recap View */}
+        {view === "recap" ? (
+          <ModelRecapView
+            slates={recapSlates}
+            defenseByTeam={defenseByTeam}
+            isLoading={recapLoading}
+            onOpenDate={(iso) => {
+              setSelectedIsoDate(iso);
+              setView("hot");
+            }}
+          />
+        ) : view === "tracked" ? (() => {
           const allLegs = trackedSlips.flatMap((s) => s.legs);
           const legHits = allLegs.filter((l) => l.grade === "hit").length;
           const legMisses = allLegs.filter((l) => l.grade === "miss").length;
@@ -1619,168 +1557,6 @@ export function NbaPage() {
 
           return (
             <div className="space-y-4">
-              {/* Sub-toggle: My Tracked Slips | Model Recap (L5 Days) */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex border border-border bg-surface">
-                  {(
-                    [
-                      { id: "slips", label: `My Slips (${trackedSlips.length})` },
-                      { id: "recap", label: "Model Recap (L5 Days)" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setTrackedSubTab(tab.id)}
-                      className={`h-9 cursor-pointer border-r border-border px-3.5 font-mono text-xs transition-colors last:border-r-0 ${
-                        trackedSubTab === tab.id
-                          ? "bg-text font-semibold text-bg"
-                          : "text-muted hover:text-text"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {trackedSubTab === "recap" ? (
-                recapLoading ? (
-                  <div className="border border-border bg-surface p-8 text-center font-mono text-xs text-muted">
-                    Grading the last 5 NBA slates...
-                  </div>
-                ) : !recapData || recapData.days.length === 0 ? (
-                  <div className="border border-border bg-surface p-8 text-center font-mono text-xs text-muted">
-                    No finished NBA slates found in the last 5 days.
-                  </div>
-                ) : (() => {
-                  const fmtPct = (b: { hits: number; total: number }) =>
-                    b.total > 0 ? `${Math.round((b.hits / b.total) * 100)}%` : "—";
-                  return (
-                    <div className="space-y-4">
-                      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        {[
-                          { label: "Top 10 Overs (L5d)", b: recapData.totals.top10Over },
-                          { label: "Top 10 Unders (L5d)", b: recapData.totals.top10Under },
-                          { label: "Smash Overs (L5d)", b: recapData.totals.smashOver },
-                          { label: "Smash Unders (L5d)", b: recapData.totals.smashUnder },
-                        ].map((card) => {
-                          const pct =
-                            card.b.total > 0
-                              ? Math.round((card.b.hits / card.b.total) * 100)
-                              : 0;
-                          return (
-                            <div
-                              key={card.label}
-                              className="border border-border bg-surface p-3.5 font-mono"
-                            >
-                              <span className="block text-[10px] text-muted">
-                                {card.label}
-                              </span>
-                              <span className="mt-1 block text-lg font-semibold tabular-nums text-text">
-                                {card.b.hits}-{card.b.total - card.b.hits}{" "}
-                                <span
-                                  className={`text-sm ${
-                                    pct >= 55 ? "text-[#22c55e]" : "text-muted"
-                                  }`}
-                                >
-                                  ({fmtPct(card.b)})
-                                </span>
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* Daily Breakdown */}
-                      <div className="border border-border bg-surface">
-                        <div className="border-b border-border px-4 py-2.5 font-mono text-xs font-semibold text-text">
-                          Daily Top-10 Hottest Breakdown
-                        </div>
-                        <div className="divide-y divide-border font-mono text-xs">
-                          {recapData.days.map((d) => (
-                            <div
-                              key={d.date}
-                              className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-text">
-                                  {d.date}
-                                </span>
-                                <span className="text-[11px] text-muted">
-                                  · {d.games}g
-                                </span>
-                                <span
-                                  className={`border px-1.5 py-0.5 text-[10px] ${
-                                    d.hasBookLines
-                                      ? "border-[#22c55e] text-[#22c55e]"
-                                      : "border-border text-muted"
-                                  }`}
-                                >
-                                  {d.hasBookLines ? "Book Lines" : "Avg Lines"}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-4 tabular-nums">
-                                <span className="text-muted">
-                                  OVR:{" "}
-                                  <strong className="text-text">
-                                    {d.top10Over.hits}/{d.top10Over.total} (
-                                    {fmtPct(d.top10Over)})
-                                  </strong>
-                                </span>
-                                <span className="text-muted">
-                                  UND:{" "}
-                                  <strong className="text-text">
-                                    {d.top10Under.hits}/{d.top10Under.total} (
-                                    {fmtPct(d.top10Under)})
-                                  </strong>
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* By Stat Hit Rates (4/5+ Pool) */}
-                      <div className="border border-border bg-surface p-4">
-                        <p className="mb-3 font-mono text-xs font-semibold text-text">
-                          Hit Rate by Stat (L5 Days · 4/5+ Pool)
-                        </p>
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                          {CORE_NBA_STATS.map((st) => {
-                            const row = recapData.byStat[st];
-                            return (
-                              <div
-                                key={st}
-                                className="border border-border bg-bg p-2.5 font-mono text-xs"
-                              >
-                                <span className="block font-semibold text-accent">
-                                  {st}
-                                </span>
-                                <span className="mt-1 block text-[11px] text-muted">
-                                  OVR:{" "}
-                                  <strong className="text-text">
-                                    {fmtPct(row.over)}
-                                  </strong>{" "}
-                                  ({row.over.hits}/{row.over.total})
-                                </span>
-                                <span className="block text-[11px] text-muted">
-                                  UND:{" "}
-                                  <strong className="text-text">
-                                    {fmtPct(row.under)}
-                                  </strong>{" "}
-                                  ({row.under.hits}/{row.under.total})
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()
-              ) : (
-                <>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="border border-border bg-surface p-4 font-mono">
                   <span className="block text-[11px] text-muted">
@@ -2012,8 +1788,6 @@ export function NbaPage() {
                     );
                   })}
                 </div>
-              )}
-                </>
               )}
             </div>
           );
