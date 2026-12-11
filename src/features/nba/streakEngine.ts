@@ -306,11 +306,17 @@ export function evaluateProp(input: {
     bookMatch?.fanduel && Math.abs(bookMatch.fanduel.line - line) <= 0.001
       ? bookMatch.fanduel.odds
       : undefined;
-  // Prefer the best (least juiced / highest) available American odds across DK & FD
-  const matchedBookOdds =
+  // Prefer the best (least juiced / highest) available American odds across DK & FD,
+  // falling back to saved pre-game bookOdds on finished slates when using the unmodified book line.
+  const liveMatchedOdds =
     dkOdds !== undefined && fdOdds !== undefined
       ? Math.max(dkOdds, fdOdds)
       : (dkOdds ?? fdOdds);
+  const savedOdds =
+    typeof customLine !== "number"
+      ? player.bookOdds?.[stat]?.[direction]
+      : undefined;
+  const matchedBookOdds = liveMatchedOdds ?? savedOdds;
 
   // Compute +Edge vs live sportsbook implied probability when a matching book price exists,
   // or vs standard -110 market vig on finished/baseline slates so Best Edge sort always works.

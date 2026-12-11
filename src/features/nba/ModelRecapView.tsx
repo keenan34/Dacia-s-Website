@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
+import { formatAmericanOdds } from "./sportsbookLinks";
 import { rankHottestProps } from "./streakEngine";
 import {
   CORE_NBA_STATS,
@@ -29,10 +30,15 @@ interface ModelRecapViewProps {
 
 interface ExtendedBucket extends RecapBucket {
   marginSum: number;
+  units: number;
 }
 
 function emptyBucket(): ExtendedBucket {
-  return { hits: 0, total: 0, marginSum: 0 };
+  return { hits: 0, total: 0, marginSum: 0, units: 0 };
+}
+
+function profitForAmericanOdds(odds: number): number {
+  return odds > 0 ? odds / 100 : 100 / Math.abs(odds);
 }
 
 function addToBucket(bucket: ExtendedBucket, prop: EvaluatedProp) {
@@ -41,7 +47,12 @@ function addToBucket(bucket: ExtendedBucket, prop: EvaluatedProp) {
   const margin =
     prop.direction === "over" ? actual - prop.line : prop.line - actual;
   bucket.total += 1;
-  if (hit) bucket.hits += 1;
+  if (hit) {
+    bucket.hits += 1;
+    bucket.units += profitForAmericanOdds(prop.bookOdds ?? -110);
+  } else {
+    bucket.units -= 1;
+  }
   bucket.marginSum += margin;
 }
 
@@ -51,12 +62,6 @@ function pctOf(b: RecapBucket): number {
 
 function fmtPct(b: RecapBucket): string {
   return b.total > 0 ? `${((b.hits / b.total) * 100).toFixed(1)}%` : "—";
-}
-
-/** Standard -110 vig unit profit (+0.909u per win, -1u per loss; break-even = 52.4%). */
-function unitsAt110(b: RecapBucket): number {
-  const losses = b.total - b.hits;
-  return b.hits * (100 / 110) - losses;
 }
 
 function fmtUnits(u: number): string {
@@ -529,7 +534,7 @@ export function ModelRecapView({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const pct = pctOf(card.bucket);
-          const units = unitsAt110(card.bucket);
+          const units = card.bucket.units;
           return (
             <div
               key={card.label}
@@ -923,6 +928,13 @@ export function ModelRecapView({
                               <p className="text-[11px] text-accent">
                                 {p.direction === "over" ? "O" : "U"}
                                 {p.line.toFixed(1)} {p.stat}{" "}
+                                {p.bookOdds !== undefined ? (
+                                  <span className="font-semibold text-text">
+                                    ({formatAmericanOdds(p.bookOdds)})
+                                  </span>
+                                ) : (
+                                  <span className="text-muted">(-110 est)</span>
+                                )}{" "}
                                 <span className="text-muted">
                                   · Final: {p.todayOutcome?.value} · L5:{" "}
                                   {p.l5Hits}/{p.l5Total} · Score {p.hotScore}
@@ -970,6 +982,11 @@ export function ModelRecapView({
                   <span className="text-accent">
                     {prop.direction === "over" ? "O" : "U"}
                     {prop.line.toFixed(1)} {prop.stat}
+                  </span>{" "}
+                  <span className="text-[11px] text-muted">
+                    {prop.bookOdds !== undefined
+                      ? `(${formatAmericanOdds(prop.bookOdds)})`
+                      : "(-110 est)"}
                   </span>
                   <span className="block text-[10px] text-muted">
                     {date} · Final: {prop.todayOutcome?.value}
@@ -1000,6 +1017,11 @@ export function ModelRecapView({
                   <span className="text-accent">
                     {prop.direction === "over" ? "O" : "U"}
                     {prop.line.toFixed(1)} {prop.stat}
+                  </span>{" "}
+                  <span className="text-[11px] text-muted">
+                    {prop.bookOdds !== undefined
+                      ? `(${formatAmericanOdds(prop.bookOdds)})`
+                      : "(-110 est)"}
                   </span>
                   <span className="block text-[10px] text-muted">
                     {date} · Final: {prop.todayOutcome?.value}

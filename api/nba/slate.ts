@@ -912,43 +912,90 @@ async function fetchFinalBoxScores(
 }
 
 type PregameSnapshotMap = Record<string, Partial<Record<BookStatKey, number>>>;
+type PregameOddsMap = Record<
+  string,
+  Partial<Record<BookStatKey, { over?: number; under?: number }>>
+>;
+
+interface SupabasePregameSnapshot {
+  lines: PregameSnapshotMap;
+  odds: PregameOddsMap;
+}
 
 async function fetchSupabasePregameSnapshot(
   slateDate: string,
-): Promise<PregameSnapshotMap> {
+): Promise<SupabasePregameSnapshot> {
   const url = process.env.VITE_SUPABASE_URL;
   const key = process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key) return {};
+  if (!url || !key) return { lines: {}, odds: {} };
 
-  const rows = await fetchJson<Array<{ lines?: PregameSnapshotMap }>>(
+  const rows = await fetchJson<Array<{ lines?: Record<string, unknown> }>>(
     `${url}/rest/v1/nba_pregame_lines?slate_date=eq.${encodeURIComponent(slateDate)}&select=lines`,
     4000,
     { apikey: key, Authorization: `Bearer ${key}` },
   );
   const first = rows?.[0]?.lines;
-  return first && typeof first === "object" ? first : {};
+  if (!first || typeof first !== "object") return { lines: {}, odds: {} };
+
+  const lines: PregameSnapshotMap = {};
+  let odds: PregameOddsMap = {};
+  for (const [k, v] of Object.entries(first)) {
+    if (k === "__odds" && v && typeof v === "object") {
+      odds = v as PregameOddsMap;
+    } else if (v && typeof v === "object") {
+      lines[k] = v as Partial<Record<BookStatKey, number>>;
+    }
+  }
+  return { lines, odds };
 }
 
 async function saveSupabasePregameSnapshot(
   slateDate: string,
   newLines: PregameSnapshotMap,
-  existing: PregameSnapshotMap,
+  newOdds: PregameOddsMap,
+  existing: SupabasePregameSnapshot,
 ): Promise<void> {
   const url = process.env.VITE_SUPABASE_URL;
   const key = process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !key || Object.keys(newLines).length === 0) return;
+  if (
+    !url ||
+    !key ||
+    (Object.keys(newLines).length === 0 && Object.keys(newOdds).length === 0)
+  ) {
+    return;
+  }
 
-  const merged: PregameSnapshotMap = { ...existing };
+  const mergedLines: PregameSnapshotMap = { ...existing.lines };
   let changed = false;
   for (const [playerId, stats] of Object.entries(newLines)) {
-    const prev = merged[playerId] ?? {};
+    const prev = mergedLines[playerId] ?? {};
     const next = { ...prev, ...stats };
     if (JSON.stringify(prev) !== JSON.stringify(next)) {
-      merged[playerId] = next;
+      mergedLines[playerId] = next;
+      changed = true;
+    }
+  }
+
+  const mergedOdds: PregameOddsMap = { ...existing.odds };
+  for (const [playerId, stats] of Object.entries(newOdds)) {
+    const prev = mergedOdds[playerId] ?? {};
+    const next = { ...prev };
+    for (const [statKey, dirs] of Object.entries(stats)) {
+      const st = statKey as BookStatKey;
+      if (!dirs) continue;
+      next[st] = { ...(next[st] ?? {}), ...dirs };
+    }
+    if (JSON.stringify(prev) !== JSON.stringify(next)) {
+      mergedOdds[playerId] = next;
       changed = true;
     }
   }
   if (!changed) return;
+
+  const payloadLines: Record<string, unknown> = {
+    ...mergedLines,
+    ...(Object.keys(mergedOdds).length > 0 ? { __odds: mergedOdds } : {}),
+  };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
@@ -963,7 +1010,7 @@ async function saveSupabasePregameSnapshot(
       },
       body: JSON.stringify({
         slate_date: slateDate,
-        lines: merged,
+        lines: payloadLines,
         updated_at: new Date().toISOString(),
       }),
       signal: controller.signal,
@@ -1805,9 +1852,10 @@ export async function buildNbaSlatePayload(
   }
 
   // Attach pre-game bookLines + FanDuel/DraftKings deep-link matches (for pre games),
-  // or saved pre-game snapshot + final box score (for post games).
+  // or saved pre-game snapshot (lines + odds) + final box score (for post games).
   let anyLiveBookLines = false;
   const freshPregameSnapshot: PregameSnapshotMap = {};
+  const freshPregameOdds: PregameOddsMap = {};
 
   const players = validRawPlayers.map((rawP) => {
     const { opponentId, l10AvgMin: _l10Min, ...basePlayer } = rawP;
@@ -1830,7 +1878,8 @@ export async function buildNbaSlatePayload(
       ...(opponentTradedIn.length > 0 ? { opponentTradedIn } : {}),
     };
       if (p.gameState !== "pre") {
-        const snapshotLines = savedPregameLines[p.id];
+        const snapshotLines = savedPregameLines.lines[p.id];
+        const snapshotOdds = savedPregameLines.odds[p.id];
         const todayResult =
           p.gameState === "post" ? finalBoxScores.get(p.id) : undefined;
         if (snapshotLines && Object.keys(snapshotLines).length > 0) {
@@ -1840,6 +1889,9 @@ export async function buildNbaSlatePayload(
           ...p,
           ...(snapshotLines && Object.keys(snapshotLines).length > 0
             ? { bookLines: snapshotLines }
+            : {}),
+          ...(snapshotOdds && Object.keys(snapshotOdds).length > 0
+            ? { bookOdds: snapshotOdds }
             : {}),
           ...(todayResult ? { todayResult } : {}),
         };
@@ -1857,6 +1909,9 @@ export async function buildNbaSlatePayload(
         anyLiveBookLines = true;
       }
       const bookMatches: Partial<Record<BookStatKey, StatBookMatches>> = {};
+      const playerOdds: Partial<
+        Record<BookStatKey, { over?: number; under?: number }>
+      > = {};
 
       const allStats = new Set<BookStatKey>([
         ...(Object.keys(fdStats ?? {}) as BookStatKey[]),
@@ -1888,6 +1943,47 @@ export async function buildNbaSlatePayload(
             anyLiveBookLines = true;
           }
         }
+
+        // Capture best available pre-game American odds for this stat's line
+        const targetLine = bookLines[st];
+        if (typeof targetLine === "number") {
+          const dkO =
+            dk?.over?.draftkings &&
+            Math.abs(dk.over.draftkings.line - targetLine) <= 0.001
+              ? dk.over.draftkings.odds
+              : undefined;
+          const fdO =
+            fd?.over?.fanduel &&
+            Math.abs(fd.over.fanduel.line - targetLine) <= 0.001
+              ? fd.over.fanduel.odds
+              : undefined;
+          const overOdds =
+            dkO !== undefined && fdO !== undefined
+              ? Math.max(dkO, fdO)
+              : (dkO ?? fdO);
+
+          const dkU =
+            dk?.under?.draftkings &&
+            Math.abs(dk.under.draftkings.line - targetLine) <= 0.001
+              ? dk.under.draftkings.odds
+              : undefined;
+          const fdU =
+            fd?.under?.fanduel &&
+            Math.abs(fd.under.fanduel.line - targetLine) <= 0.001
+              ? fd.under.fanduel.odds
+              : undefined;
+          const underOdds =
+            dkU !== undefined && fdU !== undefined
+              ? Math.max(dkU, fdU)
+              : (dkU ?? fdU);
+
+          if (overOdds !== undefined || underOdds !== undefined) {
+            playerOdds[st] = {
+              ...(overOdds !== undefined ? { over: overOdds } : {}),
+              ...(underOdds !== undefined ? { under: underOdds } : {}),
+            };
+          }
+        }
       }
 
       const hasLines = Object.keys(bookLines).length > 0;
@@ -1895,6 +1991,9 @@ export async function buildNbaSlatePayload(
 
       if (hasLines) {
         freshPregameSnapshot[p.id] = bookLines;
+      }
+      if (Object.keys(playerOdds).length > 0) {
+        freshPregameOdds[p.id] = playerOdds;
       }
 
       return {
@@ -1904,11 +2003,15 @@ export async function buildNbaSlatePayload(
       };
     });
 
-  // Persist pre-game lines snapshot to Supabase so finished slates grade against pre-game book lines
-  if (Object.keys(freshPregameSnapshot).length > 0) {
+  // Persist pre-game lines + odds snapshot to Supabase so finished slates grade against pre-game book lines & odds
+  if (
+    Object.keys(freshPregameSnapshot).length > 0 ||
+    Object.keys(freshPregameOdds).length > 0
+  ) {
     await saveSupabasePregameSnapshot(
       date,
       freshPregameSnapshot,
+      freshPregameOdds,
       savedPregameLines,
     );
   }

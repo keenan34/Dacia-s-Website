@@ -3,6 +3,12 @@ import type { NbaStatKey, SlipLeg } from "./types";
 const STORAGE_PREFIX = "nba_custom_lines_v1_";
 const SLIP_STORAGE_PREFIX = "nba_slip_v1_";
 const PREGAME_SNAPSHOT_PREFIX = "nba_pregame_snapshot_v1_";
+const PREGAME_ODDS_PREFIX = "nba_pregame_odds_v1_";
+
+export type PregameOddsSnapshot = Record<
+  string,
+  Partial<Record<NbaStatKey, { over?: number; under?: number }>>
+>;
 
 export function loadCustomLines(dateKey: string): Record<string, number> {
   try {
@@ -89,6 +95,48 @@ export function savePregameSnapshot(
     }
     window.localStorage.setItem(
       `${PREGAME_SNAPSHOT_PREFIX}${dateKey}`,
+      JSON.stringify(merged),
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function loadPregameOddsSnapshot(dateKey: string): PregameOddsSnapshot {
+  try {
+    const raw = window.localStorage.getItem(
+      `${PREGAME_ODDS_PREFIX}${dateKey}`,
+    );
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as PregameOddsSnapshot)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePregameOddsSnapshot(
+  dateKey: string,
+  snapshot: PregameOddsSnapshot,
+): void {
+  try {
+    if (Object.keys(snapshot).length === 0) return;
+    const existing = loadPregameOddsSnapshot(dateKey);
+    const merged: PregameOddsSnapshot = { ...existing };
+    for (const [playerId, stats] of Object.entries(snapshot)) {
+      const prevPlayer = merged[playerId] ?? {};
+      const nextPlayer = { ...prevPlayer };
+      for (const [statKey, dirs] of Object.entries(stats)) {
+        const st = statKey as NbaStatKey;
+        if (!dirs) continue;
+        nextPlayer[st] = { ...(nextPlayer[st] ?? {}), ...dirs };
+      }
+      merged[playerId] = nextPlayer;
+    }
+    window.localStorage.setItem(
+      `${PREGAME_ODDS_PREFIX}${dateKey}`,
       JSON.stringify(merged),
     );
   } catch {

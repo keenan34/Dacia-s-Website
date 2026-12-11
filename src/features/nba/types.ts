@@ -231,6 +231,7 @@ export interface NbaPlayerSlateData {
   teammatesReturning?: ReturningPlayerInfo[];
   opponentReturning?: ReturningPlayerInfo[];
   bookLines?: Partial<Record<NbaStatKey, number>>;
+  bookOdds?: Partial<Record<NbaStatKey, { over?: number; under?: number }>>;
   bookMatches?: Partial<Record<NbaStatKey, StatBookMatches>>;
   todayResult?: TodayGameResult;
 }

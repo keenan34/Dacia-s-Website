@@ -27,11 +27,14 @@ import { PlayerLogModal } from "@/features/nba/PlayerLogModal";
 import { PropCard, type PropPaceInfo } from "@/features/nba/PropCard";
 import {
   loadCustomLines,
+  loadPregameOddsSnapshot,
   loadPregameSnapshot,
   loadSlip,
   saveCustomLines,
+  savePregameOddsSnapshot,
   savePregameSnapshot,
   saveSlip,
+  type PregameOddsSnapshot,
 } from "@/features/nba/storage";
 import {
   buildDraftKingsSlipUrl,
@@ -119,18 +122,26 @@ async function fetchRecapSlates(): Promise<RecapDaySlate[]> {
     if (finishedGames === 0) continue;
 
     const localSnap = loadPregameSnapshot(iso);
+    const localOdds = loadPregameOddsSnapshot(iso);
     let hasBookLines = slate.oddsSource === "live";
     const players = slate.players.map((p) => {
-      if (p.bookLines && Object.keys(p.bookLines).length > 0) {
+      let next = p;
+      if (next.bookLines && Object.keys(next.bookLines).length > 0) {
         hasBookLines = true;
-        return p;
+      } else {
+        const saved = localSnap[p.id];
+        if (saved && Object.keys(saved).length > 0) {
+          hasBookLines = true;
+          next = { ...next, bookLines: saved };
+        }
       }
-      const saved = localSnap[p.id];
-      if (saved && Object.keys(saved).length > 0) {
-        hasBookLines = true;
-        return { ...p, bookLines: saved };
+      if (!next.bookOdds || Object.keys(next.bookOdds).length === 0) {
+        const savedOdds = localOdds[p.id];
+        if (savedOdds && Object.keys(savedOdds).length > 0) {
+          next = { ...next, bookOdds: savedOdds };
+        }
       }
-      return p;
+      return next;
     });
 
     days.push({
@@ -296,19 +307,28 @@ export function NbaPage() {
     () => loadPregameSnapshot(selectedIsoDate),
     [selectedIsoDate],
   );
+  const localPregameOdds = useMemo(
+    () => loadPregameOddsSnapshot(selectedIsoDate),
+    [selectedIsoDate],
+  );
 
   const players = useMemo(() => {
     return rawPlayers.map((p) => {
       let updated = p;
 
-      // Restore local pre-game line snapshot for finished games if server snapshot wasn't set yet
-      if (
-        p.gameState !== "pre" &&
-        (!p.bookLines || Object.keys(p.bookLines).length === 0)
-      ) {
-        const saved = localPregameSnapshot[p.id];
-        if (saved && Object.keys(saved).length > 0) {
-          updated = { ...updated, bookLines: saved };
+      // Restore local pre-game line & odds snapshots for finished games if server snapshot wasn't set yet
+      if (p.gameState !== "pre") {
+        if (!updated.bookLines || Object.keys(updated.bookLines).length === 0) {
+          const saved = localPregameSnapshot[p.id];
+          if (saved && Object.keys(saved).length > 0) {
+            updated = { ...updated, bookLines: saved };
+          }
+        }
+        if (!updated.bookOdds || Object.keys(updated.bookOdds).length === 0) {
+          const savedOdds = localPregameOdds[p.id];
+          if (savedOdds && Object.keys(savedOdds).length > 0) {
+            updated = { ...updated, bookOdds: savedOdds };
+          }
         }
       }
 
@@ -360,7 +380,63 @@ export function NbaPage() {
 
       return updated;
     });
-  }, [dkBrowserMatches, localPregameSnapshot, rawPlayers]);
+  }, [dkBrowserMatches, localPregameOdds, localPregameSnapshot, rawPlayers]);
+
+  // Persist merged pre-game book odds (including browser-fetched DK odds) locally for finished slates
+  useEffect(() => {
+    const oddsSnap: PregameOddsSnapshot = {};
+    for (const p of players) {
+      if (p.gameState !== "pre" || !p.bookMatches) continue;
+      const perStat: Partial<
+        Record<NbaStatKey, { over?: number; under?: number }>
+      > = {};
+      for (const [statKey, m] of Object.entries(p.bookMatches)) {
+        const st = statKey as NbaStatKey;
+        const line = p.bookLines?.[st];
+        if (typeof line !== "number" || !m) continue;
+        const dkO =
+          m.over?.draftkings &&
+          Math.abs(m.over.draftkings.line - line) <= 0.001
+            ? m.over.draftkings.odds
+            : undefined;
+        const fdO =
+          m.over?.fanduel && Math.abs(m.over.fanduel.line - line) <= 0.001
+            ? m.over.fanduel.odds
+            : undefined;
+        const over =
+          dkO !== undefined && fdO !== undefined
+            ? Math.max(dkO, fdO)
+            : (dkO ?? fdO);
+
+        const dkU =
+          m.under?.draftkings &&
+          Math.abs(m.under.draftkings.line - line) <= 0.001
+            ? m.under.draftkings.odds
+            : undefined;
+        const fdU =
+          m.under?.fanduel && Math.abs(m.under.fanduel.line - line) <= 0.001
+            ? m.under.fanduel.odds
+            : undefined;
+        const under =
+          dkU !== undefined && fdU !== undefined
+            ? Math.max(dkU, fdU)
+            : (dkU ?? fdU);
+
+        if (over !== undefined || under !== undefined) {
+          perStat[st] = {
+            ...(over !== undefined ? { over } : {}),
+            ...(under !== undefined ? { under } : {}),
+          };
+        }
+      }
+      if (Object.keys(perStat).length > 0) {
+        oddsSnap[p.id] = perStat;
+      }
+    }
+    if (Object.keys(oddsSnap).length > 0) {
+      savePregameOddsSnapshot(selectedIsoDate, oddsSnap);
+    }
+  }, [players, selectedIsoDate]);
 
   const playersById = useMemo(
     () => new Map(players.map((p) => [p.id, p])),
