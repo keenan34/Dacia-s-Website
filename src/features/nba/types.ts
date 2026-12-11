@@ -16,9 +16,6 @@ export const NBA_STATS: NbaStatKey[] = [
   "AST",
   "3PM",
   "PRA",
-  "STL",
-  "BLK",
-  "STL+BLK",
 ];
 
 export type PropDirection = "over" | "under";
