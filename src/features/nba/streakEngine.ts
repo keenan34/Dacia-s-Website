@@ -447,16 +447,11 @@ export function rankHottestProps(input: {
           defenseByTeam,
         });
 
-        // When Books Only is active on upcoming games, require a live sportsbook line
-        // AND (when FD/DK directional matches exist on the slate) require that exact side (Over or Under) to be offered
-        if (
-          booksOnly &&
-          !q &&
-          (player.gameState ?? "pre") === "pre" &&
-          !evaluated.isCustomLine
-        ) {
+        // When Books Only is active, require a sportsbook line (live pre-game or saved pre-game snapshot).
+        // On upcoming games, when FD/DK directional matches exist on the slate, also require that exact side to be offered.
+        if (booksOnly && !q && !evaluated.isCustomLine) {
           if (!evaluated.isLiveBookLine) continue;
-          if (anyBookMatches) {
+          if ((player.gameState ?? "pre") === "pre" && anyBookMatches) {
             const dirMatch = player.bookMatches?.[stat]?.[dir];
             if (!dirMatch?.fanduel && !dirMatch?.draftkings) {
               continue;

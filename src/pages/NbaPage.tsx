@@ -59,7 +59,9 @@ import {
   type PropDirection,
   type PropDirectionFilter,
   type PropSortMode,
+  type RecapBucket,
   type SlipLeg,
+  type TeamDefenseProfile,
   type TrackedSlip,
 } from "@/features/nba/types";
 
@@ -97,10 +99,120 @@ async function fetchNbaDefense(): Promise<NbaDefenseResponse | null> {
   return (await res.json()) as NbaDefenseResponse;
 }
 
-async function fetchNbaRecap(): Promise<NbaRecapResponse | null> {
-  const res = await fetch("/api/nba/recap");
-  if (!res.ok) return null;
-  return (await res.json()) as NbaRecapResponse;
+async function fetchNbaRecap(
+  cachedDefense?: Record<string, TeamDefenseProfile>,
+): Promise<NbaRecapResponse> {
+  const todayIso = getCentralTodayIso();
+  const targetIsos = [1, 2, 3, 4, 5].map((i) => shiftIsoDate(todayIso, -i));
+
+  const [defenseByTeam, settledSlates] = await Promise.all([
+    cachedDefense
+      ? Promise.resolve(cachedDefense)
+      : fetchNbaDefense()
+          .then((d) => d?.teams)
+          .catch(() => undefined),
+    Promise.allSettled(
+      targetIsos.map(async (iso) => ({
+        iso,
+        slate: await fetchNbaSlate(iso),
+      })),
+    ),
+  ]);
+
+  const days: NbaRecapResponse["days"] = [];
+  const totals: NbaRecapResponse["totals"] = {
+    top10Over: { hits: 0, total: 0 },
+    top10Under: { hits: 0, total: 0 },
+    smashOver: { hits: 0, total: 0 },
+    smashUnder: { hits: 0, total: 0 },
+  };
+  const byStat = {} as Record<
+    NbaStatKey,
+    { over: RecapBucket; under: RecapBucket }
+  >;
+  for (const st of NBA_STATS) {
+    byStat[st] = { over: { hits: 0, total: 0 }, under: { hits: 0, total: 0 } };
+  }
+
+  for (const res of settledSlates) {
+    if (res.status !== "fulfilled") continue;
+    const { iso, slate } = res.value;
+    const finishedGames = slate.games.filter((g) => g.state === "post").length;
+    if (finishedGames === 0) continue;
+
+    const localSnap = loadPregameSnapshot(iso);
+    let hasBookLines = slate.oddsSource === "live";
+    const players = slate.players.map((p) => {
+      if (p.bookLines && Object.keys(p.bookLines).length > 0) {
+        hasBookLines = true;
+        return p;
+      }
+      const saved = localSnap[p.id];
+      if (saved && Object.keys(saved).length > 0) {
+        hasBookLines = true;
+        return { ...p, bookLines: saved };
+      }
+      return p;
+    });
+
+    const top10Over: RecapBucket = { hits: 0, total: 0 };
+    const top10Under: RecapBucket = { hits: 0, total: 0 };
+
+    for (const direction of ["over", "under"] as PropDirection[]) {
+      const ranked = rankHottestProps({
+        players,
+        direction,
+        statFilter: "ALL",
+        gameFilter: "ALL",
+        minL5Hits: 4,
+        search: "",
+        customLines: {},
+        defenseByTeam,
+      }).filter((p) => p.todayOutcome && !p.todayOutcome.didNotPlay);
+
+      for (const p of ranked.slice(0, 10)) {
+        const hit = p.todayOutcome!.status === "hit";
+        const dayBucket = direction === "over" ? top10Over : top10Under;
+        const totBucket =
+          direction === "over" ? totals.top10Over : totals.top10Under;
+        dayBucket.total += 1;
+        totBucket.total += 1;
+        if (hit) {
+          dayBucket.hits += 1;
+          totBucket.hits += 1;
+        }
+      }
+
+      for (const p of ranked) {
+        const hit = p.todayOutcome!.status === "hit";
+        const stBucket = byStat[p.stat][direction];
+        stBucket.total += 1;
+        if (hit) stBucket.hits += 1;
+
+        if (p.matchup?.grade === "smash") {
+          const sm =
+            direction === "over" ? totals.smashOver : totals.smashUnder;
+          sm.total += 1;
+          if (hit) sm.hits += 1;
+        }
+      }
+    }
+
+    days.push({
+      date: iso,
+      games: finishedGames,
+      hasBookLines,
+      top10Over,
+      top10Under,
+    });
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    days,
+    totals,
+    byStat,
+  };
 }
 
 export function NbaPage() {
@@ -225,16 +337,16 @@ export function NbaPage() {
     retry: false,
   });
 
+  const defenseByTeam = defenseData?.teams;
+
   // Lazy-fetch 5-day Model Recap only when user opens Tracked -> Model Recap
   const { data: recapData, isLoading: recapLoading } = useQuery({
     queryKey: ["nba", "recap"],
-    queryFn: fetchNbaRecap,
+    queryFn: () => fetchNbaRecap(defenseByTeam),
     enabled: view === "tracked" && trackedSubTab === "recap",
     staleTime: 60 * 60_000,
     retry: false,
   });
-
-  const defenseByTeam = defenseData?.teams;
 
   const games = data?.games ?? [];
   const rawPlayers = data?.players ?? [];
@@ -434,9 +546,9 @@ export function NbaPage() {
         ? players.filter((p) => p.gameState === "pre")
         : players;
 
-    const hasAnyLiveBookLines = playersForRanking.some(
+    const hasAnyBookLines = playersForRanking.some(
       (p) =>
-        (p.gameState ?? "pre") === "pre" &&
+        (activeGameIdForTab === "ALL" || p.gameId === activeGameIdForTab) &&
         p.bookLines &&
         Object.keys(p.bookLines).length > 0,
     );
@@ -453,7 +565,7 @@ export function NbaPage() {
       matchupFilter: isSearching ? "ALL" : matchupFilter,
       sortBy,
       hideRedFlags: isSearching ? false : hideRedFlags,
-      booksOnly: isSearching ? false : booksOnly && hasAnyLiveBookLines,
+      booksOnly: isSearching ? false : booksOnly && hasAnyBookLines,
       maxFavoriteOdds: isSearching ? undefined : -300,
     });
   }, [
@@ -1935,7 +2047,8 @@ export function NbaPage() {
         ) : (
           <>
             {(() => {
-              const graded = displayedProps.filter(
+              const recapSource = lockedOrderKeys ? displayedProps : rankedProps;
+              const graded = recapSource.filter(
                 (p) => p.todayOutcome && !p.todayOutcome.didNotPlay,
               );
               if (graded.length === 0) return null;
@@ -1946,7 +2059,8 @@ export function NbaPage() {
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 border border-border-strong bg-surface px-4 py-2.5 font-mono text-xs">
                   <span className="text-muted">
-                    Final Slate Recap (shown props):
+                    Final Slate Recap (
+                    {lockedOrderKeys ? "shown props" : "all matching"}):
                   </span>
                   <span
                     className={`font-semibold tabular-nums ${
